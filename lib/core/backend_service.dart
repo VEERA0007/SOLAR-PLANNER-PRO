@@ -1511,7 +1511,7 @@ class BackendService {
           address: address,
           avgMonthlyUnits: avgU,
           avgMonthlyBill: avgB,
-          contractedLoadKw: cmdKva != null ? cmdKva * (pf ?? 0.9) : null,
+          contractedLoadKw: cmdKva != null ? cmdKva! * (pf ?? 0.9) : null,
           phaseType: htMode ? '3-Phase HT' : '',
           billDate: billDate,
           ebillUrl: mainUrl,
