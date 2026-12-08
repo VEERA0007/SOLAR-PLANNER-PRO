@@ -24,7 +24,7 @@ jobs:
           channel: stable
           cache: true
       - name: Scaffold
-        run: tools/scaffold.sh web
+        run: sed -i 's/\r$//' tools/scaffold.sh && bash tools/scaffold.sh web
       - run: flutter pub get
       - name: Analyze (errors fail the build)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -86,7 +86,7 @@ jobs:
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
           echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
       - name: Scaffold
-        run: tools/scaffold.sh android
+        run: sed -i 's/\r$//' tools/scaffold.sh && bash tools/scaffold.sh android
       - run: flutter pub get
       - name: Build smaller 64-bit APK (modern phones)
         run: |
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: SolarPlant-*.apk
+          path: SolarPlantone-*.apk
           retention-days: 30
 
   web:
@@ -118,7 +118,7 @@ jobs:
           echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
           echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
       - name: Scaffold
-        run: tools/scaffold.sh web
+        run: sed -i 's/\r$//' tools/scaffold.sh && bash tools/scaffold.sh web
       - run: flutter pub get
       - name: Build
         run: flutter build web --release --base-href "/${{ github.event.repository.name }}/" --build-name="$VERSION" --build-number="$BUILD"
@@ -127,7 +127,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: web-zip
-          path: SolarPlant-*-web.zip
+          path: SolarPlantone-*-web.zip
           retention-days: 30
 
   windows:
@@ -163,7 +163,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-zip
-          path: SolarPlant-*-windows.zip
+          path: SolarPlantone-*-windows.zip
           retention-days: 30
 
   release:
