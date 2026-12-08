@@ -79,7 +79,7 @@ class _LoginPageState extends State<LoginPage> {
       busy = true;
       error = '';
     });
-    final remoteAcc = await FirebaseService.verifyHashedLoginTicket(
+    final remoteAcc = await FirebaseService.verifyTicketLogin(
       role: role,
       mobile: m,
       pin: otp.text,
