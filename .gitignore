@@ -1,0 +1,24 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+build/
+pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
+# Native folders are generated in CI by tools/scaffold.sh
+/android/
+/ios/
+/windows/
+/web/
+/linux/
+/macos/
+analysis_options.yaml
+.metadata
+dist/
+*.log
+.DS_Store
+screenshots/
+screenshots/
+quote_samples/
+quote_render/

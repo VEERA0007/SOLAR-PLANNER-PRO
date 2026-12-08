@@ -1,0 +1,226 @@
+name: Build SOLAR PLANNER PRO
+
+on:
+  push:
+    branches: [ main, 'ci/**' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Analyze, test and render quotations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Scaffold
+        run: |
+          if [ -f tools/scaffold.sh ]; then
+            sed -i 's/\r$//' tools/scaffold.sh
+            bash tools/scaffold.sh web
+          else
+            flutter create --project-name solar_plant --org com.gensolar --platforms=web --no-pub .
+            rm -f test/widget_test.dart
+          fi
+      - run: flutter pub get
+      - name: Analyze (errors fail the build)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Test
+        run: flutter test
+      - name: Render the sample quotation (PDF and Word) to pictures
+        if: always()
+        timeout-minutes: 15
+        run: |
+          [ -f quote_samples/quotation.pdf ] || exit 0
+          export DEBIAN_FRONTEND=noninteractive
+          timeout 300 sudo apt-get update -qq || true
+          timeout 420 sudo apt-get install -y -qq libreoffice-writer poppler-utils fonts-liberation > /dev/null || true
+          mkdir -p screenshots quote_render
+          timeout 180 soffice --headless --convert-to pdf --outdir quote_render quote_samples/quotation.docx > /dev/null 2>&1 || true
+          pdftoppm -r 45 -png quote_samples/quotation.pdf screenshots/quote-pdf || true
+          [ -f quote_render/quotation.pdf ] && pdftoppm -r 45 -png quote_render/quotation.pdf screenshots/quote-docx || true
+          cp quote_samples/quotation.pdf screenshots/ || true
+      - name: Upload layout screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: |
+            screenshots/
+            quote_samples/
+          if-no-files-found: ignore
+      - name: Publish screenshots to a review branch
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          [ -d screenshots ] || exit 0
+          rm -rf /tmp/shots && mkdir /tmp/shots
+          cp screenshots/*.png screenshots/*.pdf /tmp/shots/ 2>/dev/null || true
+          cp quote_samples/quotation.docx /tmp/shots/ 2>/dev/null || true
+          cd /tmp/shots
+          git init -q -b ci-screenshots
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git add -A . && git commit -qm "layout screenshots for ${GITHUB_SHA}" || exit 0
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots
+
+  android:
+    name: Android APK (SOLAR PLANNER PRO)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Version
+        run: |
+          echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+      - name: Scaffold
+        run: |
+          sed -i 's/\r$//' tools/scaffold.sh
+          bash tools/scaffold.sh android
+      - run: flutter pub get
+      - name: Build smaller 64-bit APK (modern phones)
+        run: |
+          flutter build apk --release --target-platform android-arm64 --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-$VERSION-build-$BUILD-arm64.apk"
+      - name: Build universal APK (32-bit and 64-bit phones)
+        run: |
+          flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-$VERSION-build-$BUILD.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: SolarPlannerPro-*.apk
+          retention-days: 30
+
+  web:
+    name: Web App (SOLAR PLANNER PRO)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Version
+        run: |
+          echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+      - name: Scaffold
+        run: |
+          sed -i 's/\r$//' tools/scaffold.sh
+          bash tools/scaffold.sh web
+      - run: flutter pub get
+      - name: Build
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/" --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+      - name: Zip
+        run: cd build/web && zip -qr "../../SolarPlannerPro-$VERSION-build-$BUILD-web.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-zip
+          path: SolarPlannerPro-*-web.zip
+          retention-days: 30
+
+  windows:
+    name: Windows Desktop EXE (SOLAR PLANNER PRO)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Version
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          $b = ${{ github.run_number }} + 100
+          echo "VERSION=$v" >> $env:GITHUB_ENV
+          echo "BUILD=$b" >> $env:GITHUB_ENV
+      - name: Enable Windows desktop & brand as Solar Planner Pro
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter create --project-name solar_plant --org com.gensolar --platforms=windows .
+          if (Test-Path "windows\runner\main.cpp") {
+            $cpp = Get-Content "windows\runner\main.cpp" -Raw
+            $cpp = $cpp.Replace('L"solar_plant"', 'L"Solar Planner Pro"')
+            if ($cpp -notmatch 'SW_MAXIMIZE' -and $cpp -match 'window\.SetQuitOnClose\(true\);') {
+              $cpp = $cpp.Replace('window.SetQuitOnClose(true);', "window.SetQuitOnClose(true);`n  ::ShowWindow(window.GetHandle(), SW_MAXIMIZE);")
+            }
+            Set-Content "windows\runner\main.cpp" $cpp -Encoding UTF8
+          }
+          if (Test-Path "windows\runner\Runner.rc") {
+            $rc = Get-Content "windows\runner\Runner.rc" -Raw
+            $rc = $rc.Replace('"solar_plant"', '"Solar Planner Pro"')
+            $rc = [regex]::Replace($rc, 'VALUE "ProductName", "[^"]*"', 'VALUE "ProductName", "Solar Planner Pro"')
+            $rc = [regex]::Replace($rc, 'VALUE "FileDescription", "[^"]*"', 'VALUE "FileDescription", "Solar Planner Pro"')
+            Set-Content "windows\runner\Runner.rc" $rc -Encoding UTF8
+          }
+          flutter pub get
+      - name: Build Windows Release
+        shell: pwsh
+        run: flutter build windows --release --build-name="$env:VERSION" --build-number="$env:BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+      - name: Zip Windows Release
+        shell: pwsh
+        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "SolarPlannerPro-$env:VERSION-build-$env:BUILD-windows.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: SolarPlannerPro-*-windows.zip
+          retention-days: 30
+
+  release:
+    name: Publish release
+    needs: [android, web, windows]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(cat VERSION | tr -d '[:space:]')"
+          BUILD=$(( ${{ github.run_number }} + 100 ))
+          TAG="build-$BUILD"
+          find dist -type f -print
+          mapfile -t FILES < <(find dist -type f \( -name '*.apk' -o -name '*-web.zip' -o -name '*-windows.zip' \) | sort)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No release artifacts found in dist/"
+            exit 1
+          fi
+          echo "Uploading ${#FILES[@]} release files:"
+          printf '  %s\n' "${FILES[@]}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "Solar Planner Pro $VERSION (build $BUILD)" \
+              --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD). Android: install .apk. Windows: unzip and run solar_plant.exe. Web: unzip and host." \
+              --latest
+          fi
