@@ -1,0 +1,369 @@
+import 'dart:convert';
+import 'dart:io' show Directory, File;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import '../core/accounts.dart';
+import '../core/calc.dart';
+import '../core/store.dart';
+import 'inv_widgets.dart';
+import 'photo.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// Profile. Values come from the account record and from the connected inverter, so they are
+/// read-only. The only thing an employee can change here is the profile photo.
+Future<void> showProfileDialog(BuildContext context, AppState s) =>
+    showDialog<void>(context: context, builder: (_) => s.isEmployee ? _EmployeeProfile(state: s) : _CustomerProfile(state: s));
+
+String fmtDate(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+String _or(String v) => v.trim().isEmpty ? 'NA' : v.trim();
+
+Widget _shell(BuildContext context, {required Widget header, required List<Widget> body, TabController? tabs, List<String>? labels}) {
+  final h = MediaQuery.of(context).size.height;
+  return Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: 560, maxHeight: h * .9),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 12), child: header),
+        Divider(color: C.line, height: 1),
+        if (tabs != null && labels != null) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: PillTabs(controller: tabs, labels: labels)),
+        Flexible(
+          child: SizedBox(
+            height: h * .56,
+            child: tabs != null ? TabBarView(controller: tabs, children: body) : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: body),
+          ),
+        ),
+        Divider(color: C.line, height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(backgroundColor: C.chip, foregroundColor: C.text, minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+            child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ),
+      ]),
+    ),
+  );
+}
+
+Widget _closeBtn(BuildContext context) => Material(
+      color: C.chip,
+      shape: const CircleBorder(),
+      child: InkWell(customBorder: const CircleBorder(), onTap: () => Navigator.pop(context), child: const SizedBox(width: 42, height: 42, child: Icon(Icons.close, size: 20))),
+    );
+
+Widget _lockNote(String text) => Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: C.chipBlue, borderRadius: BorderRadius.circular(14)),
+      child: Row(children: [
+        Icon(Icons.lock_outline, size: 16, color: C.sky),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(color: C.sky, fontSize: 12))),
+      ]),
+    );
+
+// =====================================================================================
+// Customer
+// =====================================================================================
+class _CustomerProfile extends StatefulWidget {
+  final AppState state;
+  const _CustomerProfile({required this.state});
+  @override
+  State<_CustomerProfile> createState() => _CustomerProfileState();
+}
+
+class _CustomerProfileState extends State<_CustomerProfile> with SingleTickerProviderStateMixin {
+  late final TabController tabs = TabController(length: 2, vsync: this);
+  AppState get s => widget.state;
+
+  @override
+  void dispose() {
+    tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = s.profile;
+    final a = s.account;
+    final snap = s.inverterSnap;
+    final name = _or(a?.name.isNotEmpty == true ? a!.name : p.name);
+    final owner = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
+      _lockNote('These details are fixed. Contact Gensolar to change them.'),
+      SectionCard(
+        child: Column(children: [
+          InfoRow('Name', name),
+          InfoRow('Service number (USC)', _or(a?.usc.isNotEmpty == true ? a!.usc : p.serviceNo)),
+          InfoRow('Mobile', '+91 ${s.loginMobile}'),
+          InfoRow('PIN code', _or(a?.pin.isNotEmpty == true ? a!.pin : p.pin)),
+          InfoRow('Email', _or(a?.email.isNotEmpty == true ? a!.email : p.email)),
+          InfoRow('Address', _or(a?.address.isNotEmpty == true ? a!.address : p.address)),
+        ]),
+      ),
+    ]);
+
+    final plant = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
+      _lockNote(snap == null ? 'Connect your inverter on Home to fill in the plant details.' : 'Plant details are read from your inverter portal.'),
+      if (snap != null) InverterSpecCard(snap: snap) else SectionCard(
+        icon: Icons.memory_outlined,
+        title: 'Inverter model & specification',
+        child: Column(children: const [
+          InfoRow('Manufacturer', 'NA'),
+          InfoRow('Model', 'NA'),
+          InfoRow('Serial number', 'NA'),
+          InfoRow('Rated power', 'NA'),
+        ]),
+      ),
+      SectionCard(
+        icon: Icons.solar_power_outlined,
+        title: 'Plant',
+        child: Column(children: [
+          InfoRow('System capacity', snap != null && snap.ratedKw > 0 ? '${fmtTrim2(snap.ratedKw)} kWp' : 'NA'),
+          InfoRow('Commissioned', _or(p.commission)),
+          InfoRow('Warranty ends', p.warrantyEnds == null ? 'NA' : fmtDate(p.warrantyEnds!)),
+          InfoRow('Lifetime generation', snap == null ? 'NA' : '${groupIndian(snap.totalKwh)} kWh'),
+        ]),
+      ),
+    ]);
+
+    return _shell(
+      context,
+      header: Row(children: [
+        Container(
+          width: 52,
+          height: 52,
+          decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF3B82F6), Color(0xFF2563EB)])),
+          child: const Icon(Icons.person_outline, color: Colors.white, size: 28),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name == 'NA' ? 'Customer profile' : name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+            Text('Customer · +91 ${s.loginMobile}', style: TextStyle(color: C.mute, fontSize: 13)),
+          ]),
+        ),
+        _closeBtn(context),
+      ]),
+      tabs: tabs,
+      labels: const ['Owner', 'Plant'],
+      body: [owner, plant],
+    );
+  }
+}
+
+// =====================================================================================
+// Employee
+// =====================================================================================
+class _EmployeeProfile extends StatefulWidget {
+  final AppState state;
+  const _EmployeeProfile({required this.state});
+  @override
+  State<_EmployeeProfile> createState() => _EmployeeProfileState();
+}
+
+class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerProviderStateMixin {
+  late final TabController tabs = TabController(length: 2, vsync: this);
+  bool busy = false;
+  String msg = '';
+
+  AppState get s => widget.state;
+
+  @override
+  void dispose() {
+    tabs.dispose();
+    super.dispose();
+  }
+
+  Future<void> _upload(ImageSource src) async {
+    setState(() {
+      busy = true;
+      msg = '';
+    });
+    try {
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 800, imageQuality: 80, preferredCameraDevice: CameraDevice.front);
+      if (x == null) return;
+      String saved;
+      if (kIsWeb) {
+        saved = 'data:image/jpeg;base64,${base64Encode(await x.readAsBytes())}';
+      } else {
+        final base = await getApplicationDocumentsDirectory();
+        final dir = Directory('${base.path}/profile');
+        if (!dir.existsSync()) dir.createSync(recursive: true);
+        final path = '${dir.path}/photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        await File(x.path).copy(path);
+        final old = s.emp.photo;
+        saved = path;
+        if (old.isNotEmpty && !old.startsWith('data:')) {
+          try {
+            File(old).deleteSync();
+          } catch (_) {}
+        }
+      }
+      s.emp.setPhoto(saved);
+      if (mounted) setState(() => msg = 'Photo updated.');
+    } catch (_) {
+      if (mounted) setState(() => msg = 'Could not read the photo. Allow Camera / Photos in the phone Settings and try again.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void _photoMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: C.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('Take a photo'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _upload(ImageSource.camera);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Choose from gallery'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _upload(ImageSource.gallery);
+            },
+          ),
+          if (s.emp.photo.isNotEmpty)
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: C.red),
+              title: Text('Remove photo', style: TextStyle(color: C.red)),
+              onTap: () {
+                Navigator.pop(ctx);
+                s.emp.setPhoto('');
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = s.account;
+    final img = photoImage(s.emp.photo);
+    final me = a?.designation ?? '';
+    final offLat = kOfficeLat ?? s.emp.officeLat;
+    final offLng = kOfficeLng ?? s.emp.officeLng;
+
+    final details = ListenableBuilder(
+      listenable: s.emp,
+      builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
+        _lockNote('These details come from the company record. Only the photo can be changed here.'),
+        SectionCard(
+          icon: Icons.badge_outlined,
+          title: 'Employee details',
+          child: Column(children: [
+            InfoRow('Name', _or(a?.name ?? '')),
+            InfoRow('Designation', _or(a?.designation ?? '')),
+            InfoRow('Mobile', '+91 ${s.loginMobile}'),
+            InfoRow('Email', _or(a?.email ?? '')),
+            InfoRow('Employee ID', _or(a?.employeeId ?? '')),
+            InfoRow('Department', _or(a?.department ?? '')),
+            InfoRow('Branch / office', _or(a?.branch ?? '')),
+            InfoRow('Reporting to', _or(a?.reportingTo ?? '')),
+            InfoRow('Date of joining', _or(a?.joined ?? '')),
+            InfoRow('Emergency contact', _or(a?.emergencyContact ?? '')),
+          ]),
+        ),
+        SectionCard(
+          icon: Icons.business_outlined,
+          title: 'Attendance',
+          child: Column(children: [
+            InfoRow('Office location', offLat == null || offLng == null ? 'Not set' : '${offLat.toStringAsFixed(5)}, ${offLng.toStringAsFixed(5)}'),
+            InfoRow('Office radius', '${kOfficeRadiusM.round()} m'),
+          ]),
+        ),
+      ]),
+    );
+
+    final hier = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
+      Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Company hierarchy, top to bottom', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5))),
+      for (var i = 0; i < kHierarchy.length; i++)
+        _HierRow(title: kHierarchy[i], level: i, last: i == kHierarchy.length - 1, you: kHierarchy[i] == me),
+    ]);
+
+    return _shell(
+      context,
+      header: Row(children: [
+        GestureDetector(
+          onTap: busy ? null : _photoMenu,
+          child: Stack(clipBehavior: Clip.none, children: [
+            CircleAvatar(radius: 32, backgroundColor: C.card2, backgroundImage: img, child: img == null ? Icon(Icons.person, size: 34, color: C.mute) : null),
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(color: C.orange, shape: BoxShape.circle, border: Border.all(color: C.card, width: 2)),
+                child: busy ? const Padding(padding: EdgeInsets.all(5), child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.photo_camera, size: 14, color: Colors.white),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text((a?.name.isNotEmpty ?? false) ? a!.name : 'Employee', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+            Text(me.isEmpty ? '+91 ${s.loginMobile}' : '$me · +91 ${s.loginMobile}', style: TextStyle(color: C.mute, fontSize: 13), overflow: TextOverflow.ellipsis),
+            if (msg.isNotEmpty) Text(msg, style: TextStyle(color: C.sky, fontSize: 12)),
+          ]),
+        ),
+        _closeBtn(context),
+      ]),
+      tabs: tabs,
+      labels: const ['Profile', 'Hierarchy'],
+      body: [details, hier],
+    );
+  }
+}
+
+class _HierRow extends StatelessWidget {
+  final String title;
+  final int level;
+  final bool last, you;
+  const _HierRow({required this.title, required this.level, required this.last, required this.you});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = you ? C.orange : C.sky;
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(
+          width: 30,
+          child: Column(children: [
+            Container(width: 14, height: 14, margin: const EdgeInsets.only(top: 14), decoration: BoxDecoration(shape: BoxShape.circle, color: you ? c : Colors.transparent, border: Border.all(color: c, width: 2))),
+            if (!last) Expanded(child: Container(width: 2, color: C.line)),
+          ]),
+        ),
+        Expanded(
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(color: you ? c.withValues(alpha: .12) : C.card2, borderRadius: BorderRadius.circular(16), border: Border.all(color: you ? c : C.line)),
+            child: Row(children: [
+              Expanded(child: Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: you ? c : null))),
+              Text('L${level + 1}', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              if (you) ...[const SizedBox(width: 8), const Tag('You', Colors.orange)],
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
