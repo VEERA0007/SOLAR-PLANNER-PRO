@@ -1,0 +1,192 @@
+name: Build SOLAR-PLANT-ONE
+
+on:
+  push:
+    branches: [ main, 'ci/**' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Analyze, test and render quotations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Scaffold
+        run: tools/scaffold.sh web
+      - run: flutter pub get
+      - name: Analyze (errors fail the build)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Test
+        run: flutter test
+      - name: Render the sample quotation (PDF and Word) to pictures
+        if: always()
+        timeout-minutes: 15
+        run: |
+          [ -f quote_samples/quotation.pdf ] || exit 0
+          export DEBIAN_FRONTEND=noninteractive
+          timeout 300 sudo apt-get update -qq || true
+          timeout 420 sudo apt-get install -y -qq libreoffice-writer poppler-utils fonts-liberation > /dev/null || true
+          mkdir -p screenshots quote_render
+          timeout 180 soffice --headless --convert-to pdf --outdir quote_render quote_samples/quotation.docx > /dev/null 2>&1 || true
+          pdftoppm -r 45 -png quote_samples/quotation.pdf screenshots/quote-pdf || true
+          [ -f quote_render/quotation.pdf ] && pdftoppm -r 45 -png quote_render/quotation.pdf screenshots/quote-docx || true
+          cp quote_samples/quotation.pdf screenshots/ || true
+      - name: Upload layout screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: |
+            screenshots/
+            quote_samples/
+          if-no-files-found: ignore
+      - name: Publish screenshots to a review branch
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          [ -d screenshots ] || exit 0
+          # a fresh temporary repository, so only the pictures and quotation files are pushed
+          rm -rf /tmp/shots && mkdir /tmp/shots
+          cp screenshots/*.png screenshots/*.pdf /tmp/shots/ 2>/dev/null || true
+          cp quote_samples/quotation.docx /tmp/shots/ 2>/dev/null || true
+          cd /tmp/shots
+          git init -q -b ci-screenshots
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git add -A . && git commit -qm "layout screenshots for ${GITHUB_SHA}" || exit 0
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots
+
+  android:
+    name: Android APK
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Version
+        run: |
+          echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+      - name: Scaffold
+        run: tools/scaffold.sh android
+      - run: flutter pub get
+      - name: Build smaller 64-bit APK (modern phones)
+        run: |
+          flutter build apk --release --target-platform android-arm64 --build-name="$VERSION" --build-number="$BUILD"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlant-$VERSION-build-$BUILD-arm64.apk"
+      - name: Build universal APK (32-bit and 64-bit phones)
+        run: |
+          flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION" --build-number="$BUILD"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlant-$VERSION-build-$BUILD.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: SolarPlant-*.apk
+          retention-days: 30
+
+  web:
+    name: Web app
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Version
+        run: |
+          echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
+      - name: Scaffold
+        run: tools/scaffold.sh web
+      - run: flutter pub get
+      - name: Build
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/" --build-name="$VERSION" --build-number="$BUILD"
+      - name: Zip
+        run: cd build/web && zip -qr "../../SolarPlant-$VERSION-build-$BUILD-web.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-zip
+          path: SolarPlant-*-web.zip
+          retention-days: 30
+
+  windows:
+    name: Windows Desktop EXE
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Version
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          $b = ${{ github.run_number }} + 100
+          echo "VERSION=$v" >> $env:GITHUB_ENV
+          echo "BUILD=$b" >> $env:GITHUB_ENV
+      - name: Enable Windows desktop
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter create --platforms=windows .
+          flutter pub get
+      - name: Build Windows Release
+        shell: pwsh
+        run: flutter build windows --release --build-name="$env:VERSION" --build-number="$env:BUILD"
+      - name: Zip Windows Release
+        shell: pwsh
+        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "SolarPlant-$env:VERSION-build-$env:BUILD-windows.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: SolarPlant-*-windows.zip
+          retention-days: 30
+
+  release:
+    name: Publish release
+    needs: [android, web, windows]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(cat VERSION | tr -d '[:space:]')"
+          BUILD=$(( ${{ github.run_number }} + 100 ))
+          TAG="build-$BUILD"
+          find dist -type f -print
+          # only the app files go into the release, not the layout screenshots
+          FILES=$(find dist/android-apk dist/web-zip dist/windows-zip -type f 2>/dev/null)
+          gh release create "$TAG" $FILES \
+            --title "Solar Plant $VERSION (build $BUILD)" \
+            --notes "Version $VERSION, build $BUILD. Android: install the .apk. Windows: unzip and run solar_plant.exe. Web: unzip and host." \
+            --latest
