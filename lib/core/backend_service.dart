@@ -1393,7 +1393,7 @@ class BackendService {
             address: addr,
             avgMonthlyUnits: avgUnits > 0 ? avgUnits : units,
             avgMonthlyBill: avgBill > 0 ? avgBill : bill,
-            contractedLoadKw: cmdKva == null ? null : cmdKva! * (pf ?? 0.9),
+            contractedLoadKw: cmdKva == null ? null : cmdKva * (pf ?? 0.9),
             phaseType: '3-Phase HT',
             billDate: billDate,
             ebillUrl: 'https://tgsouthernpower.org/htbilling',
@@ -1573,6 +1573,7 @@ class BackendService {
             ? withAmt.fold(0.0, (a, e) => a + e.amount) / withAmt.length
             : latestBill;
 
+        final resolvedCmdKva = cmdKva;
         return UscBillResult(
           ok: true,
           usc: cleanUsc,
@@ -1582,7 +1583,7 @@ class BackendService {
           address: address,
           avgMonthlyUnits: avgU,
           avgMonthlyBill: avgB,
-          contractedLoadKw: cmdKva != null ? cmdKva * (pf ?? 0.9) : null,
+          contractedLoadKw: resolvedCmdKva != null ? resolvedCmdKva * (pf ?? 0.9) : null,
           phaseType: htMode ? '3-Phase HT' : '',
           billDate: billDate,
           ebillUrl: mainUrl,
