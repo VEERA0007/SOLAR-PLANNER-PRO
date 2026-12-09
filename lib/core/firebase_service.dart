@@ -881,6 +881,14 @@ class FirebaseService {
     }
   }
 
+  /// Alias kept for backward compatibility with LoginPage ticket verification.
+  static Future<Account?> verifyHashedLoginTicket({
+    required UserRole role,
+    required String mobile,
+    required String pin,
+  }) =>
+      verifyTicketLogin(role: role, mobile: mobile, pin: pin);
+
   /// Verifies an Employee or Customer login ticket directly against Firestore's
   /// `auth_login_tickets/{sha256Hash}` collection (same format as SOLAR PLANNER).
   static Future<Account?> verifyTicketLogin({

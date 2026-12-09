@@ -358,6 +358,74 @@ class _HomePageState extends State<HomePage> {
             ),
           ]),
         ),
+        if (snap != null && snap.stations.length > 1) ...[
+          const SizedBox(height: 8),
+          Panel(
+            radius: 20,
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.solar_power_rounded, size: 16, color: C.orange),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Connected Plants (${snap.stations.length})',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                  ),
+                ),
+                Text('Tap to switch', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w600)),
+              ]),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (final st in snap.stations)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: s.refreshing ? null : () => s.switchCustomerStation(st),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: (s.inverterCfg.stationId == st.id || snap.plantName == st.name)
+                                ? C.orange.withValues(alpha: .16)
+                                : C.card2,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: (s.inverterCfg.stationId == st.id || snap.plantName == st.name) ? C.orange : C.line,
+                            ),
+                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            Text(
+                              st.name.isEmpty ? 'Plant ${st.id}' : st.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                            ),
+                            Text(
+                              [
+                                if (st.liveKw != null) '${st.liveKw!.toStringAsFixed(2)} kW',
+                                if (st.todayKwh != null) '${st.todayKwh!.toStringAsFixed(1)} kWh',
+                                if (st.capacityKwp != null && st.capacityKwp! > 0) '${st.capacityKwp!.toStringAsFixed(1)} kWp',
+                              ].isEmpty
+                                  ? 'ID ${st.id}'
+                                  : [
+                                      if (st.liveKw != null) '${st.liveKw!.toStringAsFixed(2)} kW',
+                                      if (st.todayKwh != null) '${st.todayKwh!.toStringAsFixed(1)} kWh',
+                                      if (st.capacityKwp != null && st.capacityKwp! > 0) '${st.capacityKwp!.toStringAsFixed(1)} kWp',
+                                    ].join(' · '),
+                              style: TextStyle(color: C.mute, fontSize: 11),
+                            ),
+                          ]),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
+            ]),
+          ),
+        ],
         const SizedBox(height: 12),
 
         // ---------- sun card: animated scene fills the card ----------

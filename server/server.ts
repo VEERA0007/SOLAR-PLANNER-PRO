@@ -1240,29 +1240,43 @@ async function fetchTgspdclLiveData(
     billJson = (await billResp.json().catch(() => null)) as Record<string, unknown> | null;
 
     if (billRespStatus === 428) {
-      const freshCaptcha = await generateTgspdclCaptcha();
+      // Zero-CAPTCHA direct fallback via Official TGSPDCL Online Payment Gateway (same direct flow as TGNPDCL)
+      const ebTg = await fetchTgspdclViaEasebuzz(uscno);
+
       if (historyRows.length > 0) {
         const chronological = dedupeAndMergeHistoryRows(historyRows);
         const latestHist = chronological[chronological.length - 1];
+        const ebBill = ebTg?.status === 'fetched' ? ebTg.livePortalBill : null;
         return {
           status: 'fetched',
           portalReachable: true,
           httpStatus: 200,
           livePortalBill: {
+            ...(ebBill || {}),
             uscno,
-            unitsKwh: latestHist.unitsKwh,
-            billAmountInr: latestHist.billAmountInr,
-            billDate: latestHist.rawMonth,
+            unitsKwh: latestHist.unitsKwh > 0 ? latestHist.unitsKwh : ebBill?.unitsKwh || 0,
+            billAmountInr: latestHist.billAmountInr > 0 ? latestHist.billAmountInr : ebBill?.billAmountInr || 0,
+            billDate: ebBill?.billDate || latestHist.rawMonth,
             viewEbillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
-            sourcePortal: 'TGSPDCL Official API',
-            isFromHistoryFallback: true,
+            sourcePortal: ebBill
+              ? 'TGSPDCL Official API + Pay Gateway'
+              : 'TGSPDCL Official API',
+            isFromHistoryFallback: !ebBill,
           },
           historyRows: chronological,
-          captchaChallenge: freshCaptcha,
-          message: `Fetched ${chronological.length} billing months directly from TGSPDCL (${chronological[0].rawMonth || 'Start'} → ${latestHist.rawMonth || 'Latest'}).`,
+          captchaChallenge: null,
+          message: `Fetched ${chronological.length} billing months${ebBill?.consumerName ? ` for ${ebBill.consumerName}` : ''} directly from TGSPDCL (${chronological[0].rawMonth || 'Start'} → ${latestHist.rawMonth || 'Latest'}).`,
         };
       }
 
+      if (ebTg && ebTg.status === 'fetched') {
+        return ebTg;
+      }
+      if (ebTg && ebTg.status === 'not_found') {
+        return ebTg;
+      }
+
+      const freshCaptcha = await generateTgspdclCaptcha();
       return {
         status: 'captcha_required',
         portalReachable: true,
@@ -1309,8 +1323,8 @@ async function fetchTgspdclLiveData(
         message: `Fetched ${chronological.length} exact billing months directly from TGSPDCL.`,
       };
     }
-    // 3b. Official TGSPDCL Online Bill Pay Gateway fallback when primary web API returns 5xx/timeout without history
-    if (historyRows.length === 0 && (billRespStatus === 0 || billRespStatus >= 500 || downloadStatus >= 500)) {
+    // 3b. Official TGSPDCL Online Bill Pay Gateway fallback whenever primary web API fails without history
+    if (historyRows.length === 0) {
       const ebTg = await fetchTgspdclViaEasebuzz(uscno);
       if (ebTg) return ebTg;
     }
@@ -1384,6 +1398,10 @@ async function fetchTgspdclLiveData(
   );
 
   if (unitsKwh === 0 && billAmountInr === 0 && historyRows.length === 0) {
+    const ebTg = await fetchTgspdclViaEasebuzz(uscno);
+    if (ebTg && ebTg.status === 'fetched') {
+      return ebTg;
+    }
     return {
       status: 'not_found',
       portalReachable: true,
@@ -5100,6 +5118,7 @@ type ServerInverterBrandId =
   | 'soliscloud'
   | 'sungrow'
   | 'goodwe'
+  | 'polycab'
   | 'fronius'
   | 'enphase'
   | 'custom_bridge';
@@ -5207,6 +5226,17 @@ function getServerInverterCatalog(): ServerInverterProviderInfo[] {
       requiredFields: ['stationId', 'loggerSerial'],
       envVars: ['INVERTER_GOODWE_ACCOUNT', 'INVERTER_GOODWE_PASSWORD'],
       csvExportHint: 'SEMS Portal → Reports → Power Station Daily Generation CSV',
+    },
+    {
+      id: 'polycab',
+      name: 'Polycab Solar',
+      portalName: 'Polycab Solar Monitoring (pv.polycabmonitoring.com)',
+      subBrands: 'Polycab On-Grid & Hybrid String Inverters (PSIS / PSHS)',
+      cloudApiConfigured: true,
+      cloudApiMode: 'native_api',
+      requiredFields: ['stationId', 'loggerSerial'],
+      envVars: [],
+      csvExportHint: 'Polycab Monitoring → Plant → Reports → Daily Excel/CSV',
     },
     {
       id: 'fronius',

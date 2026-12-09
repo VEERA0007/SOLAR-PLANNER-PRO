@@ -73,6 +73,7 @@ class _UscSectionState extends State<UscSection> {
   UscDiscom? discom = kDiscoms.first;
   bool busy = false;
   bool showLedger = true;
+  bool htMode = false;
   bool showPaste = false;
   String? pasteError;
   String? error;
@@ -134,6 +135,11 @@ class _UscSectionState extends State<UscSection> {
     final candidates = detectDiscoms(usc.text);
     setState(() {
       error = null;
+      if (isHtUscCode(usc.text)) {
+        htMode = true;
+      } else if (RegExp(r'^\d{8,}$').hasMatch(cleanUscNumber(usc.text))) {
+        htMode = false;
+      }
       if (candidates.length == 1 && candidates.first != discom) {
         final d = candidates.first;
         region = d.region;
@@ -162,9 +168,8 @@ class _UscSectionState extends State<UscSection> {
       setState(() => error = problem);
       return;
     }
-    final needsCaptcha = _source.needsCaptcha(d);
-    // First fetch sends no code: the backend answers with the image to type.
-    if (needsCaptcha && captchaId != null && captcha.text.trim().isEmpty) {
+    final needsCaptcha = _source.needsCaptcha(d) || captchaId != null;
+    if (captchaId != null && captcha.text.trim().isEmpty) {
       setState(() => error = 'Type the security code shown below');
       return;
     }
@@ -234,28 +239,103 @@ class _UscSectionState extends State<UscSection> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _interlink(),
       const SizedBox(height: 14),
+      // Sleek LT / HT Supply Voltage Selector (matching Solar Planner interface)
       Row(children: [
-        const Expanded(child: Text('Service Number (LT USC / HT Code)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-        if (isHtUscCode(usc.text)) ...[
+        Expanded(
+          child: GestureDetector(
+            onTap: () => setState(() => htMode = false),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: !htMode ? C.orange.withValues(alpha: C.dark ? .20 : .12) : C.card2,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: !htMode ? C.orange : C.line, width: !htMode ? 1.6 : 1.0),
+              ),
+              child: Row(children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: (!htMode ? C.orange : C.mute).withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.home_work_outlined, size: 18, color: !htMode ? C.orange : C.mute),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('LT Supply', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: !htMode ? C.orange : C.text)),
+                    Text('230V / 415V · USC No.', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.mute, fontSize: 11)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: GestureDetector(
+            onTap: () => setState(() => htMode = true),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: htMode ? C.purple.withValues(alpha: C.dark ? .22 : .12) : C.card2,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: htMode ? C.purple : C.line, width: htMode ? 1.6 : 1.0),
+              ),
+              child: Row(children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: (htMode ? C.purple : C.mute).withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.factory_outlined, size: 18, color: htMode ? C.purple : C.mute),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('HT Supply', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: htMode ? C.purple : C.text)),
+                    Text('11kV / 33kV · HT SCNO', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.mute, fontSize: 11)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(
+          child: Text(
+            htMode ? 'HT Service Code (${_d.code})' : 'LT USC / Service Number (${_d.code})',
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+          ),
+        ),
+        if (htMode || isHtUscCode(usc.text)) ...[
           uscPill('HT 11kV/33kV', C.purple, solid: true),
           const SizedBox(width: 6),
         ],
-        if (usc.text.isNotEmpty) uscPill(_validUsc ? (isHtUscCode(usc.text) ? 'HT Format Ready' : 'USC Format Ready') : 'Check format', _validUsc ? C.sky : C.red),
+        if (usc.text.isNotEmpty)
+          uscPill(_validUsc ? ((htMode || isHtUscCode(usc.text)) ? 'HT Ready' : 'USC Ready') : 'Check format', _validUsc ? C.green : C.red),
       ]),
-      const SizedBox(height: 10),
+      const SizedBox(height: 8),
       LayoutBuilder(builder: (context, c) {
         final narrow = c.maxWidth < 300;
         final field = TextField(
           controller: usc,
-          keyboardType: TextInputType.text,
+          keyboardType: htMode ? TextInputType.text : TextInputType.visiblePassword,
           textCapitalization: TextCapitalization.characters,
           onChanged: (_) => _onNumberChanged(),
           decoration: InputDecoration(
-            hintText: 'Enter LT USC or HT code (e.g. HBG001)',
+            hintText: htMode ? 'Enter HT SCNO (e.g. HBG001, MDK123)' : 'Enter ${_d.code} LT USC number (e.g. 103018549)',
             isDense: true,
-            prefixIcon: Icon(Icons.search, color: C.mute),
+            prefixIcon: Icon(htMode ? Icons.bolt_rounded : Icons.search, color: htMode ? C.purple : C.mute),
             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _validUsc ? C.green : C.line, width: 1.4)),
-            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: C.green, width: 1.6)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: htMode ? C.purple : C.green, width: 1.6)),
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           ),
         );
@@ -272,7 +352,7 @@ class _UscSectionState extends State<UscSection> {
         }
         return Row(children: [Expanded(child: field), const SizedBox(width: 10), button]);
       }),
-      if (_source.needsCaptcha(_d)) ...[
+      if (_source.needsCaptcha(_d) || captchaId != null) ...[
         const SizedBox(height: 8),
         if (captchaImage != null && decodeCaptchaImage(captchaImage!) != null) ...[
           Container(

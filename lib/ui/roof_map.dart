@@ -10,6 +10,7 @@ import '../core/roof.dart';
 import '../core/roof_osm.dart';
 import '../core/roof_solar.dart';
 import '../core/store.dart';
+import 'animated_solar_icons.dart';
 import 'theme.dart';
 
 /// What the roof map hands back to the Estimator.
@@ -513,7 +514,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 _startGps();
               }
             },
-            icon: const Icon(Icons.my_location),
+            icon: AnimatedSolarIcon(kind: SolarIconKind.mapGps, dark: C.dark, active: me != null, size: 28),
           ),
           IconButton(
             tooltip: 'Undo',
@@ -530,7 +531,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                       }
                       _recompute();
                     }),
-            icon: const Icon(Icons.undo),
+            icon: AnimatedSolarIcon(kind: SolarIconKind.mapUndo, dark: C.dark, active: points.isNotEmpty, size: 28),
           ),
           IconButton(
             tooltip: 'Clear',
@@ -543,7 +544,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                       extra.clear();
                       _recompute();
                     }),
-            icon: const Icon(Icons.delete_outline),
+            icon: AnimatedSolarIcon(kind: SolarIconKind.mapClear, dark: C.dark, active: points.isNotEmpty || extra.isNotEmpty, size: 28),
           ),
         ],
       ),
@@ -696,29 +697,57 @@ class _RoofMapPageState extends State<RoofMapPage> {
         top: false,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<_Mode>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: _Mode.pick, icon: Icon(Icons.apartment, size: 18), label: Text('Pick')),
-                  ButtonSegment(value: _Mode.trace, icon: Icon(Icons.timeline, size: 18), label: Text('Trace')),
-                  ButtonSegment(value: _Mode.obstacle, icon: Icon(Icons.park_outlined, size: 18), label: Text('Obstacle')),
-                ],
-                selected: {mode},
-                onSelectionChanged: (v) => setState(() {
-                  mode = v.first;
-                  sceneMsg = '';
-                  if (mode == _Mode.trace && closed) {
-                    // start a fresh hand-traced outline
-                    points = [];
-                    closed = false;
-                    target = null;
-                    _recompute();
-                  }
-                }),
-              ),
-            ),
+            Row(children: [
+              for (final item in const [
+                (_Mode.pick, SolarIconKind.mapPick, 'Pick Roof'),
+                (_Mode.trace, SolarIconKind.mapTrace, 'Trace'),
+                (_Mode.obstacle, SolarIconKind.mapObstacle, 'Obstacle'),
+              ]) ...[
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() {
+                      mode = item.$1;
+                      sceneMsg = '';
+                      if (mode == _Mode.trace && closed) {
+                        points = [];
+                        closed = false;
+                        target = null;
+                        _recompute();
+                      }
+                    }),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: mode == item.$1 ? C.orange.withValues(alpha: C.dark ? .22 : .14) : C.card2,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: mode == item.$1 ? C.orange : C.line,
+                          width: mode == item.$1 ? 1.6 : 1.0,
+                        ),
+                      ),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        AnimatedSolarIcon(kind: item.$2, dark: C.dark, active: mode == item.$1, size: 26),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            item.$3,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: mode == item.$1 ? FontWeight.w800 : FontWeight.w600,
+                              fontSize: 12.5,
+                              color: mode == item.$1 ? C.orange : C.text,
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+                if (item.$1 != _Mode.obstacle) const SizedBox(width: 8),
+              ],
+            ]),
             const SizedBox(height: 8),
             if (!closed)
               FilledButton(
@@ -822,7 +851,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 const SizedBox(height: 6),
               ],
               Row(children: [
-                Expanded(child: OutlinedButton.icon(onPressed: count == 0 ? null : () => _export(l), icon: const Icon(Icons.download, size: 18), label: const Text('Export DXF', style: TextStyle(fontWeight: FontWeight.w800)), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)))),
+                Expanded(child: OutlinedButton.icon(onPressed: count == 0 ? null : () => _export(l), icon: AnimatedSolarIcon(kind: SolarIconKind.mapExport, dark: C.dark, active: count > 0, size: 22), label: const Text('Export DXF', style: TextStyle(fontWeight: FontWeight.w800)), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46)))),
                 const SizedBox(width: 10),
                 Expanded(
                   flex: 2,

@@ -200,7 +200,7 @@ const List<(String id, String label, String portalUrl)> kInverterBrands = [
   ('growatt', 'Growatt ShineServer', 'https://server.growatt.com'),
   ('sungrow', 'Sungrow iSolarCloud', 'https://www.isolarcloud.com'),
   ('goodwe', 'GoodWe SEMS Portal', 'https://www.semsportal.com'),
-  ('polygun', 'Polygun / Polycab Solar', 'https://minvertermonitoring.polycab.com'),
+  ('polycab', 'Polycab Solar Monitoring', 'https://pv.polycabmonitoring.com/dist/#/login/index'),
   ('pure', 'PURE / PuREPower Solar', 'https://pureenergy.co.in'),
   ('hitachi', 'Hitachi Solar (Hi-Rel)', 'https://www.hitachi-hirel.com'),
 ];
@@ -241,7 +241,7 @@ class InverterConfig {
 
   factory InverterConfig.fromJson(Map<String, dynamic> j) => InverterConfig(
         authMode: (j['authMode'] as String?) == 'api' ? 'api' : 'website',
-        brand: (j['brand'] as String?) ?? 'soliscloud',
+        brand: ((j['brand'] as String?) == 'polygun' ? 'polycab' : ((j['brand'] as String?) ?? 'soliscloud')),
         username: (j['username'] as String?) ?? '',
         apiKey: (j['apiKey'] as String?) ?? '',
         stationId: (j['stationId'] as String?) ?? '',
@@ -328,7 +328,7 @@ class InverterSnapshot {
       };
 
   factory InverterSnapshot.fromJson(Map<String, dynamic> j) => InverterSnapshot(
-        brand: (j['brand'] as String?) ?? 'soliscloud',
+        brand: ((j['brand'] as String?) == 'polygun' ? 'polycab' : ((j['brand'] as String?) ?? 'soliscloud')),
         authMode: (j['authMode'] as String?) ?? 'website',
         plantName: (j['plantName'] as String?) ?? '',
         plantStatus: (j['plantStatus'] as String?) ?? 'online',
@@ -357,14 +357,62 @@ class InverterSnapshot {
       );
 }
 
-/// A plant/station id and name found on a portal account.
+/// A plant/station discovered on a portal account, optionally enriched with live telemetry.
 class StationRef {
   final String id;
   final String name;
-  const StationRef(this.id, this.name);
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
-  factory StationRef.fromJson(Map<String, dynamic> j) =>
-      StationRef((j['id'] ?? '').toString(), (j['name'] ?? '').toString());
+  final double? capacityKwp;
+  final double? liveKw;
+  final double? todayKwh;
+  final double? totalKwh;
+  final String inverterSerial;
+  final String loggerSerial;
+  final String status;
+
+  const StationRef(
+    this.id,
+    this.name, {
+    this.capacityKwp,
+    this.liveKw,
+    this.todayKwh,
+    this.totalKwh,
+    this.inverterSerial = '',
+    this.loggerSerial = '',
+    this.status = '',
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        if (capacityKwp != null) 'capacityKwp': capacityKwp,
+        if (liveKw != null) 'liveKw': liveKw,
+        if (todayKwh != null) 'todayKwh': todayKwh,
+        if (totalKwh != null) 'totalKwh': totalKwh,
+        if (inverterSerial.isNotEmpty) 'inverterSerial': inverterSerial,
+        if (loggerSerial.isNotEmpty) 'loggerSerial': loggerSerial,
+        if (status.isNotEmpty) 'status': status,
+      };
+
+  static double? _d(dynamic v) {
+    if (v is num) return v.isFinite ? v.toDouble() : null;
+    if (v is String) {
+      final p = double.tryParse(v.replaceAll(',', '').trim());
+      return (p != null && p.isFinite) ? p : null;
+    }
+    return null;
+  }
+
+  factory StationRef.fromJson(Map<String, dynamic> j) => StationRef(
+        (j['id'] ?? j['stationId'] ?? '').toString(),
+        (j['name'] ?? j['plantName'] ?? '').toString(),
+        capacityKwp: _d(j['capacityKwp'] ?? j['ratedKw']),
+        liveKw: _d(j['liveKw'] ?? j['livePowerKw'] ?? j['currentKw']),
+        todayKwh: _d(j['todayKwh'] ?? j['todayGenKwh']),
+        totalKwh: _d(j['totalKwh'] ?? j['lifetimeKwh']),
+        inverterSerial: (j['inverterSerial'] ?? '').toString(),
+        loggerSerial: (j['loggerSerial'] ?? '').toString(),
+        status: (j['status'] ?? '').toString(),
+      );
 }
 
 /// Pure Dart HTTP client supporting BOTH direct native DISCOM government portal
@@ -995,7 +1043,11 @@ class BackendService {
           .timeout(const Duration(seconds: 10));
 
       if (billResp.statusCode == 428) {
-        final fresh = await _fetchTgspdclCaptchaDirect();
+        // Zero-CAPTCHA direct fallback via Official TGSPDCL Online Pay Gateway (same direct flow as TGNPDCL)
+        final ebRes = await _fetchTgspdclViaEasebuzzDirect(usc, stateId, history);
+        if (ebRes != null && (ebRes.ok || ebRes.verificationStep == 'not_found')) {
+          return ebRes;
+        }
         if (history.isNotEmpty) {
           final avgU = _averageUnits(history, 0);
           final avgB = _averageBills(history, 0);
@@ -1009,11 +1061,11 @@ class BackendService {
             ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
             history: history,
             verificationStep: 'none',
-            captchaChallenge: fresh,
             sourceLabel: 'TGSPDCL History API',
             message: 'Fetched ${history.length} billing months directly from TGSPDCL.',
           );
         }
+        final fresh = await _fetchTgspdclCaptchaDirect();
         return UscBillResult(
           ok: false,
           usc: usc,
@@ -1066,6 +1118,24 @@ class BackendService {
     }
 
     // Fallback: Official TGSPDCL Pay Gateway (Easebuzz)
+    final ebFallback = await _fetchTgspdclViaEasebuzzDirect(usc, stateId, history);
+    if (ebFallback != null) return ebFallback;
+
+    return UscBillResult(
+      ok: false,
+      usc: usc,
+      stateId: stateId,
+      discomName: 'TGSPDCL',
+      verificationStep: 'portal_manual_or_paste',
+      error: 'Could not reach TGSPDCL portal right now. Check your internet connection or tap Open TGSPDCL Portal.',
+    );
+  }
+
+  static Future<UscBillResult?> _fetchTgspdclViaEasebuzzDirect(
+    String usc,
+    String stateId,
+    List<UscMonthEntry> history,
+  ) async {
     try {
       final ebResp = await http
           .post(
@@ -1086,21 +1156,30 @@ class BackendService {
           final amt = _toDouble(d['totalAmount'] ?? d['amountPayable']);
           final estU = amt > 0 ? _estimateTelanganaUnits(amt) : 0.0;
           final bDate = _str(d['billDate']);
+          final cName = _str(d['customerName']);
+          final mergedHistory = history.isNotEmpty
+              ? history
+              : ((estU > 0 || amt > 0)
+                  ? [UscMonthEntry(month: bDate.isNotEmpty ? bDate : 'Latest', units: estU, amount: amt, verified: true)]
+                  : const <UscMonthEntry>[]);
+          final avgU = _averageUnits(mergedHistory, estU);
+          final avgB = _averageBills(mergedHistory, amt);
           return UscBillResult(
-            ok: estU > 0 || amt > 0,
+            ok: avgU > 0 || avgB > 0 || cName.isNotEmpty,
             usc: usc,
             stateId: stateId,
             discomName: 'TGSPDCL',
-            consumerName: _str(d['customerName']),
-            avgMonthlyUnits: estU,
-            avgMonthlyBill: amt,
+            consumerName: cName,
+            avgMonthlyUnits: avgU,
+            avgMonthlyBill: avgB,
             billDate: bDate,
             ebillUrl: 'https://vas.easebuzz.in/TGSPDCL/Billpay',
-            history: (estU > 0 || amt > 0)
-                ? [UscMonthEntry(month: bDate.isNotEmpty ? bDate : 'Latest', units: estU, amount: amt, verified: true)]
-                : const [],
+            history: mergedHistory,
             verificationStep: 'none',
-            sourceLabel: 'TGSPDCL Pay Gateway',
+            sourceLabel: history.isNotEmpty ? 'TGSPDCL API + Pay Gateway' : 'TGSPDCL Direct Pay Gateway',
+            message: cName.isNotEmpty
+                ? 'Fetched live TGSPDCL bill directly for $cName (zero CAPTCHA).'
+                : 'Fetched live TGSPDCL bill directly (zero CAPTCHA).',
           );
         }
         return UscBillResult(
@@ -1113,15 +1192,7 @@ class BackendService {
         );
       }
     } catch (_) {}
-
-    return UscBillResult(
-      ok: false,
-      usc: usc,
-      stateId: stateId,
-      discomName: 'TGSPDCL',
-      verificationStep: 'portal_manual_or_paste',
-      error: 'Could not reach TGSPDCL portal right now. Check your internet connection or tap Open TGSPDCL Portal.',
-    );
+    return null;
   }
 
   static Future<UscBillResult> _fetchTgnpdclDirect({
@@ -1322,7 +1393,7 @@ class BackendService {
             address: addr,
             avgMonthlyUnits: avgUnits > 0 ? avgUnits : units,
             avgMonthlyBill: avgBill > 0 ? avgBill : bill,
-            contractedLoadKw: cmdKva != null ? cmdKva! * (pf ?? 0.9) : null,
+            contractedLoadKw: cmdKva == null ? null : cmdKva! * (pf ?? 0.9),
             phaseType: '3-Phase HT',
             billDate: billDate,
             ebillUrl: 'https://tgsouthernpower.org/htbilling',
@@ -1511,7 +1582,7 @@ class BackendService {
           address: address,
           avgMonthlyUnits: avgU,
           avgMonthlyBill: avgB,
-          contractedLoadKw: cmdKva == null ? null : cmdKva! * (pf ?? 0.9),
+          contractedLoadKw: cmdKva != null ? cmdKva * (pf ?? 0.9) : null,
           phaseType: htMode ? '3-Phase HT' : '',
           billDate: billDate,
           ebillUrl: mainUrl,
@@ -1685,13 +1756,14 @@ class BackendService {
   /// Syncs live inverter data using STRICTLY one of the 2 supported options:
   /// 1. `authMode == 'website'`: Manufacturer Website Login (email/username + password)
   /// 2. `authMode == 'api'`: Official API Integration (API Key + Secret or custom JSON endpoint)
-  static Future<({bool ok, InverterSnapshot? snapshot, String? error})> syncInverter({
+  static Future<({bool ok, InverterSnapshot? snapshot, List<StationRef> discoveredPlants, bool requiresPlantSelection, String? error})> syncInverter({
     required String rawBaseUrl,
     required InverterConfig config,
     String password = '',
     String apiSecret = '',
   }) async {
     final isApi = config.authMode == 'api';
+    final normBrand = config.brand.trim().toLowerCase() == 'polygun' ? 'polycab' : config.brand.trim().toLowerCase();
 
     // Direct custom HTTPS JSON API option works even without a backend server.
     if (isApi && config.customEndpoint.trim().isNotEmpty) {
@@ -1704,19 +1776,22 @@ class BackendService {
         }
         final resp = await http.get(Uri.parse(endpoint), headers: headers).timeout(const Duration(seconds: 15));
         if (resp.statusCode != 200) {
-          return (ok: false, snapshot: null, error: 'API endpoint returned HTTP ${resp.statusCode}.');
+          return (ok: false, snapshot: null, discoveredPlants: const <StationRef>[], requiresPlantSelection: false, error: 'API endpoint returned HTTP ${resp.statusCode}.');
         }
         final dynamic raw = jsonDecode(resp.body);
         if (raw is! Map) {
-          return (ok: false, snapshot: null, error: 'API response was not a JSON object.');
+          return (ok: false, snapshot: null, discoveredPlants: const <StationRef>[], requiresPlantSelection: false, error: 'API response was not a JSON object.');
         }
+        final snap = _parseSnapshot(raw.cast<String, dynamic>(), normBrand, 'api');
         return (
           ok: true,
-          snapshot: _parseSnapshot(raw.cast<String, dynamic>(), config.brand, 'api'),
+          snapshot: snap,
+          discoveredPlants: snap.stations,
+          requiresPlantSelection: false,
           error: null,
         );
       } catch (e) {
-        return (ok: false, snapshot: null, error: 'Direct API request failed: $e');
+        return (ok: false, snapshot: null, discoveredPlants: const <StationRef>[], requiresPlantSelection: false, error: 'Direct API request failed: $e');
       }
     }
 
@@ -1724,7 +1799,7 @@ class BackendService {
     if (base.isNotEmpty) {
       try {
         final payload = <String, dynamic>{
-          'brand': config.brand,
+          'brand': normBrand,
           'authMode': isApi ? 'api' : 'website',
           'stationId': config.stationId.trim(),
           'loggerSerial': config.loggerSerial.trim(),
@@ -1744,36 +1819,57 @@ class BackendService {
               headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 25));
+            .timeout(const Duration(seconds: 30));
 
         final j = _tryJsonMap(resp.body);
-        if (resp.statusCode == 200 && j != null && j['ok'] != false) {
-          final dataMap = (j['telemetry'] is Map)
-              ? (j['telemetry'] as Map).cast<String, dynamic>()
-              : (j['data'] is Map ? (j['data'] as Map).cast<String, dynamic>() : j);
-          return (
-            ok: true,
-            snapshot: _parseSnapshot({...j, ...dataMap}, config.brand, config.authMode),
-            error: null,
-          );
-        }
-        // If backend returned an explicit credential/validation error (4xx), surface it;
-        // otherwise fall through to direct native manufacturer sync.
-        if (resp.statusCode >= 400 && resp.statusCode < 500 && j != null) {
-          final msg = _str(j['error'] ?? j['message']);
-          if (msg.isNotEmpty) {
-            return (ok: false, snapshot: null, error: msg);
+        if (j != null) {
+          final discovered = _parseStations(j['discoveredPlants'] ?? j['stations']);
+          if (resp.statusCode == 200 && j['ok'] != false) {
+            final dataMap = (j['telemetry'] is Map)
+                ? (j['telemetry'] as Map).cast<String, dynamic>()
+                : (j['data'] is Map ? (j['data'] as Map).cast<String, dynamic>() : j);
+            final snap = _parseSnapshot({...j, ...dataMap}, normBrand, config.authMode);
+            final allPlants = snap.stations.isNotEmpty ? snap.stations : discovered;
+            return (
+              ok: true,
+              snapshot: snap,
+              discoveredPlants: allPlants,
+              requiresPlantSelection: false,
+              error: null,
+            );
+          }
+          if (j['requiresPlantSelection'] == true && discovered.isNotEmpty) {
+            return (
+              ok: false,
+              snapshot: null,
+              discoveredPlants: discovered,
+              requiresPlantSelection: true,
+              error: _str(j['error'] ?? j['message']).isNotEmpty
+                  ? _str(j['error'] ?? j['message'])
+                  : 'Found ${discovered.length} connected plants on this account.',
+            );
+          }
+          if (resp.statusCode >= 400 && resp.statusCode < 500) {
+            final msg = _str(j['error'] ?? j['message']);
+            if (msg.isNotEmpty) {
+              return (ok: false, snapshot: null, discoveredPlants: discovered, requiresPlantSelection: false, error: msg);
+            }
           }
         }
-      } catch (_) {
-        // Backend unreachable — fall back to direct native manufacturer sync below.
-      }
+      } catch (_) {}
     }
 
-    return _syncInverterDirect(
+    final direct = await _syncInverterDirect(
       config: config,
       password: password,
       apiSecret: apiSecret,
+    );
+    return (
+      ok: direct.ok,
+      snapshot: direct.snapshot,
+      discoveredPlants: direct.snapshot?.stations ?? const <StationRef>[],
+      requiresPlantSelection: false,
+      error: direct.error,
     );
   }
 
@@ -1921,7 +2017,22 @@ class BackendService {
       model: meta.model,
       serial: meta.serial,
       specs: meta.specs,
+      stations: _parseStations(j['discoveredPlants'] ?? j['stations']),
     );
+  }
+
+  static List<StationRef> _parseStations(dynamic raw) {
+    if (raw is! List) return const [];
+    final out = <StationRef>[];
+    final seen = <String>{};
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final m = item.cast<String, dynamic>();
+      final st = StationRef.fromJson(m);
+      if (st.id.isEmpty || !seen.add(st.id)) continue;
+      out.add(st);
+    }
+    return out;
   }
 
   // -------------------- Direct Native Manufacturer Inverter Sync --------------------
@@ -2360,6 +2471,7 @@ class BackendService {
     required bool? loggerOnline,
     required int? loggerSignalPct,
     required List<InverterDailyLog> dailyLogs,
+    List<StationRef> stations = const [],
   }) {
     final pacRaw = _pickNum(data, ['pac', 'power', 'currentPower']) ?? 0.0;
     final pacUnit = _pickStr(data, ['pacStr', 'powerStr']);
@@ -2422,6 +2534,7 @@ class BackendService {
       model: meta.model,
       serial: meta.serial.isNotEmpty ? meta.serial : matchedInvSn,
       specs: meta.specs,
+      stations: stations,
     );
   }
 
@@ -2752,6 +2865,40 @@ class BackendService {
       }
     }
 
+    final discoveredStations = <StationRef>[];
+    final seenSt = <String>{};
+    for (final st in stationRecords) {
+      final sid = _pickStr(st, ['id', 'stationId']);
+      if (sid.isEmpty || !seenSt.add(sid)) continue;
+      final pKw = _pickNum(st, ['power', 'pac', 'currentPower']);
+      final pUnit = _pickStr(st, ['powerStr', 'pacStr']).toLowerCase();
+      final liveKw = pKw != null ? (pUnit == 'w' ? pKw / 1000.0 : (pUnit == 'mw' ? pKw * 1000.0 : pKw)) : null;
+      final stNum = _pickNum(st, ['state'])?.round();
+      discoveredStations.add(StationRef(
+        sid,
+        _pickStr(st, ['stationName', 'name', 'sno']).isNotEmpty ? _pickStr(st, ['stationName', 'name', 'sno']) : 'Plant $sid',
+        capacityKwp: _pickNum(st, ['capacity', 'installedCapacity']),
+        liveKw: liveKw != null ? _round2(liveKw) : null,
+        todayKwh: _pickNum(st, ['dayEnergy', 'eToday']),
+        totalKwh: _pickNum(st, ['allEnergy', 'eTotal']),
+        status: stNum == 1 ? 'online' : (stNum == 2 ? 'offline' : (stNum == 3 ? 'fault' : '')),
+      ));
+    }
+    for (final rec in invRecords) {
+      final sid = _pickStr(rec, ['stationId', 'id']);
+      if (sid.isEmpty || !seenSt.add(sid)) continue;
+      discoveredStations.add(StationRef(
+        sid,
+        _pickStr(rec, ['stationName', 'sn']).isNotEmpty ? _pickStr(rec, ['stationName', 'sn']) : 'Plant $sid',
+        capacityKwp: _pickNum(rec, ['power', 'ratedPower']),
+        liveKw: _pickNum(rec, ['pac']),
+        todayKwh: _pickNum(rec, ['eToday', 'dayEnergy']),
+        totalKwh: _pickNum(rec, ['eTotal', 'allEnergy']),
+        inverterSerial: _pickStr(rec, ['sn', 'inverterSn']),
+        loggerSerial: _pickStr(rec, ['collectorSn', 'collectorsn']),
+      ));
+    }
+
     return (
       ok: true,
       snapshot: _buildSolisSnapshot(
@@ -2763,6 +2910,7 @@ class BackendService {
         loggerOnline: loggerOnline,
         loggerSignalPct: loggerSignalPct,
         dailyLogs: dailyLogs,
+        stations: discoveredStations,
       ),
       error: null,
     );
@@ -2815,6 +2963,31 @@ class BackendService {
     var matchedInvSn = invSnParam;
     var matchedLogSn = logSnParam;
     var chosenStationId = stIdParam;
+    final discoveredApiStations = <StationRef>[];
+    final seenApiSt = <String>{};
+    try {
+      final stListRes = await _solisApiPost(
+        apiPath: '/v1/api/userStationList',
+        bodyObj: {'pageNo': 1, 'pageSize': 50},
+        keyId: keyId,
+        keySecret: keySecret,
+        apiBase: apiBase,
+      );
+      for (final st in _extractSolisRecords(stListRes.json?['data'])) {
+        final sid = _pickStr(st, ['id', 'stationId']);
+        if (sid.isEmpty || !seenApiSt.add(sid)) continue;
+        final stNum = _pickNum(st, ['state'])?.round();
+        discoveredApiStations.add(StationRef(
+          sid,
+          _pickStr(st, ['stationName', 'sno']).isNotEmpty ? _pickStr(st, ['stationName', 'sno']) : 'Plant $sid',
+          capacityKwp: _pickNum(st, ['capacity']),
+          liveKw: _pickNum(st, ['power']),
+          todayKwh: _pickNum(st, ['dayEnergy']),
+          totalKwh: _pickNum(st, ['allEnergy']),
+          status: stNum == 1 ? 'online' : (stNum == 2 ? 'offline' : (stNum == 3 ? 'fault' : '')),
+        ));
+      }
+    } catch (_) {}
 
     if (invSnParam.isNotEmpty) {
       final det = await _solisApiPost(
@@ -2958,6 +3131,7 @@ class BackendService {
         loggerOnline: loggerOnline,
         loggerSignalPct: loggerSignalPct,
         dailyLogs: dailyLogs,
+        stations: discoveredApiStations,
       ),
       error: null,
     );
@@ -3987,72 +4161,383 @@ class BackendService {
 
   // ==================== 7. POLYGUN / POLYCAB, PURE / PuREPower, HITACHI ====================
 
+  static const String _polycabApiBase =
+      'https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php/Senergytec/web/v2/Inverterapi';
+  static const String _polycabAesKey = '46d41c644305a5d4714be722579779ba';
+  static const String _polycabAesIv = '0000000000000000';
+
+  /// Pure-Dart FIPS-197 AES-256-CBC PKCS7 encryption matching CryptoJS on pv.polycabmonitoring.com.
+  static String _aes256CbcEncryptBase64(String plainText, String keyStr, String ivStr) {
+    const sbox = <int>[
+      0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+      0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+      0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+      0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+      0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+      0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+      0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+      0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+      0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+      0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+      0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+      0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+      0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+      0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+      0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+      0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
+    ];
+    const rcon = <int>[0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+    int xtime(int x) => ((x << 1) ^ (((x & 0x80) != 0) ? 0x1b : 0)) & 0xff;
+
+    final key = utf8.encode(keyStr);
+    final iv = utf8.encode(ivStr);
+    final rk = Uint8List(240);
+    for (var i = 0; i < 32; i++) {
+      rk[i] = key[i];
+    }
+    var rconIdx = 1;
+    var i = 32;
+    while (i < 240) {
+      var t0 = rk[i - 4], t1 = rk[i - 3], t2 = rk[i - 2], t3 = rk[i - 1];
+      if (i % 32 == 0) {
+        final tmp = t0;
+        t0 = sbox[t1] ^ rcon[rconIdx++];
+        t1 = sbox[t2];
+        t2 = sbox[t3];
+        t3 = sbox[tmp];
+      } else if (i % 32 == 16) {
+        t0 = sbox[t0];
+        t1 = sbox[t1];
+        t2 = sbox[t2];
+        t3 = sbox[t3];
+      }
+      rk[i] = rk[i - 32] ^ t0;
+      rk[i + 1] = rk[i - 31] ^ t1;
+      rk[i + 2] = rk[i - 30] ^ t2;
+      rk[i + 3] = rk[i - 29] ^ t3;
+      i += 4;
+    }
+
+    final raw = utf8.encode(plainText);
+    final padLen = 16 - (raw.length % 16);
+    final padded = Uint8List(raw.length + padLen);
+    padded.setRange(0, raw.length, raw);
+    for (var p = raw.length; p < padded.length; p++) {
+      padded[p] = padLen;
+    }
+
+    final out = Uint8List(padded.length);
+    final prev = Uint8List.fromList(iv);
+    final st = Uint8List(16);
+
+    for (var off = 0; off < padded.length; off += 16) {
+      for (var k = 0; k < 16; k++) {
+        st[k] = padded[off + k] ^ prev[k] ^ rk[k];
+      }
+      for (var round = 1; round <= 14; round++) {
+        for (var k = 0; k < 16; k++) {
+          st[k] = sbox[st[k]];
+        }
+        var tmp = st[1]; st[1] = st[5]; st[5] = st[9]; st[9] = st[13]; st[13] = tmp;
+        tmp = st[2]; st[2] = st[10]; st[10] = tmp;
+        tmp = st[6]; st[6] = st[14]; st[14] = tmp;
+        tmp = st[15]; st[15] = st[11]; st[11] = st[7]; st[7] = st[3]; st[3] = tmp;
+        if (round < 14) {
+          for (var c = 0; c < 4; c++) {
+            final idx = c * 4;
+            final a0 = st[idx], a1 = st[idx + 1], a2 = st[idx + 2], a3 = st[idx + 3];
+            final t = a0 ^ a1 ^ a2 ^ a3;
+            st[idx] = a0 ^ t ^ xtime(a0 ^ a1);
+            st[idx + 1] = a1 ^ t ^ xtime(a1 ^ a2);
+            st[idx + 2] = a2 ^ t ^ xtime(a2 ^ a3);
+            st[idx + 3] = a3 ^ t ^ xtime(a3 ^ a0);
+          }
+        }
+        final rOff = round * 16;
+        for (var k = 0; k < 16; k++) {
+          st[k] ^= rk[rOff + k];
+        }
+      }
+      out.setRange(off, off + 16, st);
+      prev.setRange(0, 16, st);
+    }
+    return base64Encode(out);
+  }
+
+  static Future<Map<String, dynamic>?> _polycabPost(
+    String path,
+    Map<String, dynamic> body, {
+    String token = '',
+  }) async {
+    final cleaned = <String, dynamic>{};
+    for (final e in body.entries) {
+      if (e.key != 'sign') cleaned[e.key] = e.value;
+    }
+    final signed = <String, dynamic>{
+      'sign': _aes256CbcEncryptBase64(jsonEncode(cleaned), _polycabAesKey, _polycabAesIv),
+      ...cleaned,
+    };
+    final resp = await http
+        .post(
+          Uri.parse('$_polycabApiBase$path'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json, text/plain, */*',
+            'Origin': 'https://pv.polycabmonitoring.com',
+            'Referer': 'https://pv.polycabmonitoring.com/dist/',
+            'User-Agent': _ua,
+            if (token.isNotEmpty) 'Authorization': token,
+          },
+          body: jsonEncode(signed),
+        )
+        .timeout(const Duration(seconds: 20));
+    return _tryJsonMap(resp.body);
+  }
+
   static Future<({bool ok, InverterSnapshot? snapshot, String? error})> _syncPolygunDirect(
     InverterConfig config,
     String password,
     String apiSecret,
   ) async {
     final isApi = config.authMode == 'api';
+    final username = config.username.trim();
+    final stIdParam = config.stationId.trim();
+    final invSnParam = config.inverterSerial.trim();
+
+    // 1. Primary Official Portal: https://pv.polycabmonitoring.com/dist/#/login/index
+    if (!isApi && username.isNotEmpty && password.isNotEmpty) {
+      try {
+        Map<String, dynamic>? loginJson;
+        for (final typeVal in const ['1', '0']) {
+          final res = await _polycabPost('/UserLogin_v1', {
+            'MemberID': username,
+            'Password': password,
+            'type': typeVal,
+          });
+          if (res != null && (res['status'] == 'ok' || res['status'] == true || _str(res['MemberAutoID']).isNotEmpty)) {
+            loginJson = res;
+            break;
+          }
+          loginJson ??= res;
+        }
+        final memberAutoId = _str(loginJson?['MemberAutoID'] ?? loginJson?['AutoId'] ?? loginJson?['id']);
+        final token = _str(loginJson?['token'] ?? loginJson?['Token'] ?? loginJson?['access_token']);
+        if (loginJson != null && (loginJson['status'] == 'ok' || memberAutoId.isNotEmpty)) {
+          final groupJson = await _polycabPost(
+            '/GroupList',
+            {'MemberAutoID': memberAutoId, 'inputValue': ''},
+            token: token,
+          );
+          final rawGroups = _asListOfMaps(
+            groupJson?['AllGroupList'] ?? groupJson?['GroupList'] ?? groupJson?['list'] ?? groupJson?['data'],
+          );
+
+          final discovered = <StationRef>[];
+          final seen = <String>{};
+          for (final g in rawGroups.take(50)) {
+            final gid = _pickStr(g, ['GroupAutoID', 'AutoId', 'id']);
+            if (gid.isEmpty || !seen.add(gid)) continue;
+            final gName = _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
+                ? _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name'])
+                : 'Polycab Plant $gid';
+            final cap = _pickNum(g, ['GoodsKWP', 'Capacity', 'kwp']);
+            final pacW = _pickNum(g, ['CurrPac', 'Pac', 'Power']);
+            final eDayWh = _pickNum(g, ['EToday', 'eToday']);
+            final eTotWh = _pickNum(g, ['ETotal', 'eTotal']);
+            final stObj = _asMap(g['InverterStatus']);
+            final greenCnt = (_pickNum(stObj, ['Green', 'green']) ?? 0).round();
+            final redCnt = (_pickNum(stObj, ['red', 'Red']) ?? 0).round();
+            final stLabel = greenCnt > 0
+                ? 'online'
+                : (redCnt > 0 ? 'fault' : ((pacW ?? 0) > 0 ? 'online' : 'offline'));
+            discovered.add(StationRef(
+              gid,
+              gName,
+              capacityKwp: cap != null ? _round2(cap) : null,
+              liveKw: pacW != null ? _round2(pacW / 1000.0) : null,
+              todayKwh: eDayWh != null ? _round2(eDayWh / 1000.0) : null,
+              totalKwh: eTotWh != null ? _round2(eTotWh / 1000.0) : null,
+              status: stLabel,
+            ));
+          }
+
+          if (rawGroups.isNotEmpty) {
+            var chosen = rawGroups.first;
+            if (stIdParam.isNotEmpty) {
+              for (final g in rawGroups) {
+                final gid = _pickStr(g, ['GroupAutoID', 'AutoId', 'id']);
+                final gn = _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name']).toLowerCase();
+                if (gid == stIdParam || gn.contains(stIdParam.toLowerCase())) {
+                  chosen = g;
+                  break;
+                }
+              }
+            }
+            final chosenId = _pickStr(chosen, ['GroupAutoID', 'AutoId', 'id']);
+            final chosenName = _pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
+                ? _pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name'])
+                : 'Polycab Plant $chosenId';
+
+            final detailJson = await _polycabPost(
+              '/GroupDetailInfo',
+              {'GroupAutoID': chosenId, 'MemberAutoID': memberAutoId},
+              token: token,
+            );
+            final invListJson = await _polycabPost(
+              '/GroupDetailList',
+              {'MemberAutoID': memberAutoId, 'GroupAutoID': chosenId},
+              token: token,
+            );
+            final invs = _asListOfMaps(invListJson?['AllInverterList'] ?? invListJson?['inverterlist'] ?? invListJson?['list']);
+            Map<String, dynamic>? chosenInv = invs.isNotEmpty ? invs.first : null;
+            if (invSnParam.isNotEmpty) {
+              for (final inv in invs) {
+                if (_serialsMatch(invSnParam, _pickStr(inv, ['GoodsID', 'InverterSN', 'SN']))) {
+                  chosenInv = inv;
+                  break;
+                }
+              }
+            }
+
+            final dMap = detailJson ?? chosen;
+            final pacW = _pickNum(dMap, ['CurrPac', 'Pac']) ?? _pickNum(chosen, ['CurrPac', 'Pac']) ?? 0.0;
+            final eTodayWh = _pickNum(dMap, ['EToday', 'eToday']) ?? _pickNum(chosen, ['EToday', 'eToday']) ?? 0.0;
+            final eMonthWh = _pickNum(dMap, ['EMonth', 'eMonth']) ?? 0.0;
+            final eTotalWh = _pickNum(dMap, ['ETotal', 'eTotal']) ?? _pickNum(chosen, ['ETotal', 'eTotal']) ?? 0.0;
+            final capKw = _pickNum(dMap, ['GoodsKWP', 'Capacity']) ?? _pickNum(chosen, ['GoodsKWP', 'Capacity']) ?? 0.0;
+            final invSn = _pickStr(chosenInv, ['GoodsID', 'InverterSN', 'SN']);
+            final invModel = _pickStr(chosenInv, ['ModelName', 'GoodsName', 'TypeName']);
+            final addr = _pickStr(chosen, ['Address', 'Location']);
+            final stObj = _asMap(chosen['InverterStatus']);
+            final greenCnt = (_pickNum(stObj, ['Green', 'green']) ?? 0).round();
+            final plantStatus = (pacW > 0 || greenCnt > 0) ? 'online' : 'standby';
+
+            return (
+              ok: true,
+              snapshot: InverterSnapshot(
+                brand: 'polycab',
+                authMode: 'website',
+                plantName: chosenName,
+                plantStatus: plantStatus,
+                loggerStatus: plantStatus == 'online' ? 'online' : 'standby',
+                currentKw: _round2(pacW / 1000.0),
+                todayKwh: _round2(eTodayWh / 1000.0),
+                monthKwh: _round2(eMonthWh / 1000.0),
+                totalKwh: _round2(eTotalWh / 1000.0),
+                ratedKw: _round2(capKw),
+                dailyLogs: const [],
+                syncedAt: DateTime.now().millisecondsSinceEpoch,
+                note: 'Polycab Solar Monitoring · ${invSn.isNotEmpty ? invSn : chosenId}',
+                model: invModel,
+                serial: invSn,
+                specs: {
+                  if (invModel.isNotEmpty) 'Inverter model': invModel,
+                  if (invSn.isNotEmpty) 'Inverter S/N': invSn,
+                  if (addr.isNotEmpty) 'Plant address': addr,
+                  'Portal': 'pv.polycabmonitoring.com',
+                },
+                stations: discovered,
+              ),
+              error: null,
+            );
+          }
+
+          final allInvJson = await _polycabPost(
+            '/getAllMemberInverter',
+            {'AutoId': '', 'MemberAutoID': memberAutoId},
+            token: token,
+          );
+          final standalone = _asListOfMaps(allInvJson?['inverterlist'] ?? allInvJson?['AllInverterList']);
+          if (standalone.isNotEmpty) {
+            final stList = <StationRef>[
+              for (final inv in standalone.take(50))
+                StationRef(
+                  _pickStr(inv, ['GoodsID', 'AutoId', 'id']),
+                  _pickStr(inv, ['GoodsName', 'GoodsID']).isNotEmpty
+                      ? _pickStr(inv, ['GoodsName', 'GoodsID'])
+                      : 'Polycab Inverter',
+                  liveKw: _pickNum(inv, ['CurrPac', 'Pac']) != null ? _round2(_pickNum(inv, ['CurrPac', 'Pac'])! / 1000.0) : null,
+                  todayKwh: _pickNum(inv, ['EToday', 'eToday']) != null ? _round2(_pickNum(inv, ['EToday', 'eToday'])! / 1000.0) : null,
+                  totalKwh: _pickNum(inv, ['ETotal', 'eTotal']) != null ? _round2(_pickNum(inv, ['ETotal', 'eTotal'])! / 1000.0) : null,
+                  inverterSerial: _pickStr(inv, ['GoodsID', 'SN']),
+                ),
+            ];
+            final inv = standalone.first;
+            final pacW = _pickNum(inv, ['CurrPac', 'Pac']) ?? 0.0;
+            final eTodayWh = _pickNum(inv, ['EToday', 'eToday']) ?? 0.0;
+            final eTotalWh = _pickNum(inv, ['ETotal', 'eTotal']) ?? 0.0;
+            final sn = _pickStr(inv, ['GoodsID', 'SN']);
+            return (
+              ok: true,
+              snapshot: InverterSnapshot(
+                brand: 'polycab',
+                authMode: 'website',
+                plantName: _pickStr(inv, ['GoodsName', 'GoodsID']).isNotEmpty
+                    ? _pickStr(inv, ['GoodsName', 'GoodsID'])
+                    : 'Polycab Solar Inverter',
+                plantStatus: pacW > 0 ? 'online' : 'standby',
+                loggerStatus: pacW > 0 ? 'online' : 'standby',
+                currentKw: _round2(pacW / 1000.0),
+                todayKwh: _round2(eTodayWh / 1000.0),
+                monthKwh: 0,
+                totalKwh: _round2(eTotalWh / 1000.0),
+                ratedKw: _round2(_pickNum(inv, ['GoodsKWP', 'Capacity']) ?? 0.0),
+                dailyLogs: const [],
+                syncedAt: DateTime.now().millisecondsSinceEpoch,
+                note: 'Polycab Solar Monitoring · $sn',
+                model: _pickStr(inv, ['ModelName', 'TypeName']),
+                serial: sn,
+                specs: {if (sn.isNotEmpty) 'Inverter S/N': sn, 'Portal': 'pv.polycabmonitoring.com'},
+                stations: stList,
+              ),
+              error: null,
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
     if (isApi) {
       final keyId = config.apiKey.trim();
       final keySec = apiSecret.trim();
       if (RegExp(r'^\d{15,24}$').hasMatch(keyId) && keySec.isNotEmpty) {
-        final polyApi = await _syncSolisCloudApiDirect(
-          config,
-          keyId,
-          keySec,
-          apiBase: 'https://minvertermonitoring.polycab.com:13333',
-        );
-        if (polyApi.ok && polyApi.snapshot != null) {
-          return (
-            ok: true,
-            snapshot: _rebrandSnapshot(polyApi.snapshot!, 'polygun', 'Polygun / Polycab'),
-            error: null,
-          );
-        }
         final solisApi = await _syncSolisCloudApiDirect(config, keyId, keySec);
         if (solisApi.ok && solisApi.snapshot != null) {
           return (
             ok: true,
-            snapshot: _rebrandSnapshot(solisApi.snapshot!, 'polygun', 'Polygun / Polycab'),
+            snapshot: _rebrandSnapshot(solisApi.snapshot!, 'polycab', 'Polycab Solar'),
             error: null,
           );
         }
-        return (
-          ok: false,
-          snapshot: null,
-          error: polyApi.error ?? solisApi.error ?? 'Polygun / Polycab API sync failed.',
-        );
       }
       final sm = await _syncSolarmanDirect(config, password, apiSecret);
       if (sm.ok && sm.snapshot != null) {
         return (
           ok: true,
-          snapshot: _rebrandSnapshot(sm.snapshot!, 'polygun', 'Polygun / Polycab'),
+          snapshot: _rebrandSnapshot(sm.snapshot!, 'polycab', 'Polycab Solar'),
           error: null,
         );
       }
       return (
         ok: false,
         snapshot: null,
-        error: sm.error ?? 'Enter your Polygun / Polycab API Key & Secret or Custom HTTPS JSON Endpoint.',
+        error: sm.error ?? 'Switch to Website Login with your pv.polycabmonitoring.com username & password, or enter API credentials.',
       );
     }
 
-    // Website mode: try Solarman -> ShineMonitor/DessMonitor -> SolisCloud
     final sm = await _syncSolarmanDirect(config, password, apiSecret);
     if (sm.ok && sm.snapshot != null) {
       return (
         ok: true,
-        snapshot: _rebrandSnapshot(sm.snapshot!, 'polygun', 'Polygun / Polycab'),
+        snapshot: _rebrandSnapshot(sm.snapshot!, 'polycab', 'Polycab Solar'),
         error: null,
       );
     }
     final shine = await _syncShineMonitorDirect(
       config,
       password,
-      brandId: 'polygun',
-      brandLabel: 'Polygun / Polycab',
+      brandId: 'polycab',
+      brandLabel: 'Polycab Solar',
     );
     if (shine.ok && shine.snapshot != null) return shine;
 
@@ -4060,7 +4545,7 @@ class BackendService {
     if (solis.ok && solis.snapshot != null) {
       return (
         ok: true,
-        snapshot: _rebrandSnapshot(solis.snapshot!, 'polygun', 'Polygun / Polycab'),
+        snapshot: _rebrandSnapshot(solis.snapshot!, 'polycab', 'Polycab Solar'),
         error: null,
       );
     }
@@ -4069,7 +4554,7 @@ class BackendService {
       ok: false,
       snapshot: null,
       error:
-          'Polygun / Polycab login failed. Verify your portal username/password (Polycab Solar / Solarman / ShineMonitor), or switch to API Integration with your KeyID & KeySecret or Custom JSON Endpoint.',
+          'Polycab Solar Monitoring (pv.polycabmonitoring.com) login failed. Verify your MemberID/username and password.',
     );
   }
 

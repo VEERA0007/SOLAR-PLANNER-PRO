@@ -31,6 +31,7 @@ const VALID_BRANDS = new Set([
   'soliscloud',
   'sungrow',
   'goodwe',
+  'polycab',
   'fronius',
   'enphase',
   'custom_bridge',

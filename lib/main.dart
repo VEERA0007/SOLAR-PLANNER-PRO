@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'core/i18n.dart';
 import 'core/store.dart';
 import 'core/update.dart';
+import 'ui/animated_solar_icons.dart';
 import 'ui/appliance_page.dart';
 import 'ui/employee_home.dart';
 import 'ui/estimator_page.dart';
@@ -131,12 +132,12 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  static const _icons = <int, IconData>{
-    0: Icons.home_outlined,
-    1: Icons.calculate_outlined,
-    2: Icons.memory_outlined,
-    3: Icons.electric_bolt_outlined,
-    4: Icons.build_outlined,
+  static const _icons = <int, SolarIconKind>{
+    0: SolarIconKind.home,
+    1: SolarIconKind.estimator,
+    2: SolarIconKind.appliance,
+    3: SolarIconKind.inverter,
+    4: SolarIconKind.service,
   };
   static const _keys = <int, String>{0: 'home', 1: 'estimator', 2: 'appliance', 3: 'inv_tab', 4: 'service'};
 
@@ -209,6 +210,7 @@ class _ShellState extends State<Shell> {
           ),
           bottomNavigationBar: _NavBar(
             index: idx,
+            dark: state.isDark(DateTime.now()),
             onTap: (i) => state.setTab(vis[i]),
             items: items,
           ),
@@ -222,53 +224,54 @@ class _ShellState extends State<Shell> {
 /// shrinks to fit its slot, so nothing wraps or drifts out of alignment.
 class _NavBar extends StatelessWidget {
   final int index;
+  final bool dark;
   final ValueChanged<int> onTap;
-  final List<(IconData, String)> items;
-  const _NavBar({required this.index, required this.onTap, required this.items});
+  final List<(SolarIconKind, String)> items;
+  const _NavBar({required this.index, required this.dark, required this.onTap, required this.items});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final slot = MediaQuery.sizeOf(context).width.clamp(0, 760) / items.length;
-    final fs = (slot / 9.6).clamp(8.8, 12.5).toDouble();
+    final fs = (slot / 9.6).clamp(8.8, 12.2).toDouble();
     return Material(
       color: Theme.of(context).navigationBarTheme.backgroundColor ?? cs.surfaceContainer,
       elevation: 0,
       child: DecoratedBox(
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: .6)))),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: .65)))),
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 66,
+            height: 70,
             child: Row(children: [
               for (var i = 0; i < items.length; i++)
                 Expanded(
                   child: InkWell(
                     onTap: () => onTap(i),
+                    borderRadius: BorderRadius.circular(16),
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 54,
-                        height: 30,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: i == index ? cs.secondaryContainer : Colors.transparent,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Icon(items[i].$1, size: 24, color: i == index ? cs.primary : cs.onSurfaceVariant),
+                      AnimatedSolarIcon(
+                        kind: items[i].$1,
+                        dark: dark,
+                        active: i == index,
+                        size: i == index ? 34 : 30,
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 2),
                         child: SizedBox(
-                          height: 16,
+                          height: 15,
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
                               items[i].$2,
                               maxLines: 1,
                               textScaler: TextScaler.noScaling,
-                              style: TextStyle(fontSize: fs, fontWeight: i == index ? FontWeight.w800 : FontWeight.w600, color: i == index ? cs.primary : cs.onSurfaceVariant),
+                              style: TextStyle(
+                                fontSize: fs,
+                                fontWeight: i == index ? FontWeight.w800 : FontWeight.w600,
+                                color: i == index ? cs.primary : cs.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),
@@ -289,7 +292,7 @@ class _DesktopSidebar extends StatelessWidget {
   final AppState state;
   final int index;
   final ValueChanged<int> onTap;
-  final List<(IconData, String)> items;
+  final List<(SolarIconKind, String)> items;
 
   const _DesktopSidebar({
     required this.state,
@@ -314,14 +317,11 @@ class _DesktopSidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 18, 16, 14),
             child: Row(children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: .15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.wb_sunny_rounded, color: cs.primary, size: 24),
+              AnimatedSolarIcon(
+                kind: SolarIconKind.brandEmblem,
+                dark: dark,
+                active: true,
+                size: 44,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -360,7 +360,7 @@ class _DesktopSidebar extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                           child: Row(children: [
-                            Icon(items[i].$1, size: 21, color: i == index ? cs.primary : cs.onSurfaceVariant),
+                            AnimatedSolarIcon(kind: items[i].$1, dark: dark, active: i == index, size: 28),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(

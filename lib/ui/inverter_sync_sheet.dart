@@ -120,24 +120,66 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
 
     final res = await BackendService.syncInverter(rawBaseUrl: s.prefs.backendUrl, config: cfg, password: sec.pw, apiSecret: sec.secret);
     if (!mounted) return;
+    if (res.requiresPlantSelection && res.discoveredPlants.isNotEmpty) {
+      setState(() {
+        busy = false;
+        stations = res.discoveredPlants;
+      });
+      _say(
+        isEmp
+            ? 'Connected! Found ${stations.length} plants on this inverter account. Tap "Import All ${stations.length} Plants" or pick any plant below.'
+            : 'Connected! Found ${stations.length} plants on this inverter account. Tap any plant below to sync & view.',
+      );
+      return;
+    }
     if (!(res.ok && res.snapshot != null)) {
-      setState(() => busy = false);
+      setState(() {
+        busy = false;
+        if (res.discoveredPlants.isNotEmpty) stations = res.discoveredPlants;
+      });
       _say(res.error ?? 'Could not sync inverter data.', error: true);
       return;
     }
-    final snap = res.snapshot!;
+    final rawSnap = res.snapshot!;
+    final mergedStations = res.discoveredPlants.isNotEmpty
+        ? res.discoveredPlants
+        : (rawSnap.stations.isNotEmpty ? rawSnap.stations : stations);
+    final snap = InverterSnapshot(
+      brand: rawSnap.brand,
+      authMode: rawSnap.authMode,
+      plantName: rawSnap.plantName,
+      plantStatus: rawSnap.plantStatus,
+      loggerStatus: rawSnap.loggerStatus,
+      currentKw: rawSnap.currentKw,
+      todayKwh: rawSnap.todayKwh,
+      monthKwh: rawSnap.monthKwh,
+      totalKwh: rawSnap.totalKwh,
+      ratedKw: rawSnap.ratedKw,
+      gridVoltageV: rawSnap.gridVoltageV,
+      inverterTempC: rawSnap.inverterTempC,
+      batterySocPct: rawSnap.batterySocPct,
+      dailyLogs: rawSnap.dailyLogs,
+      syncedAt: rawSnap.syncedAt,
+      note: rawSnap.note,
+      model: rawSnap.model,
+      serial: rawSnap.serial,
+      specs: rawSnap.specs,
+      stations: mergedStations,
+    );
     if (isEmp) {
       final lbl = label.text.trim();
+      final effectiveCfg = (cfg.stationId.isEmpty && mergedStations.isNotEmpty)
+          ? _readConfig(station: mergedStations.first.id)
+          : cfg;
       if (current != null) {
-        // editing a saved plant: update it in place
-        current!.cfg = cfg;
+        current!.cfg = effectiveCfg;
         current!.snap = snap;
         current!.error = '';
         current!.checkedMs = DateTime.now().millisecondsSinceEpoch;
         if (lbl.isNotEmpty) current!.label = lbl;
         s.saveFleet();
       } else {
-        final p = s.addPlant(cfg, snap, label: lbl);
+        final p = s.addPlant(effectiveCfg, snap, label: lbl.isNotEmpty ? lbl : snap.plantName);
         if (lbl.isNotEmpty && p.label != lbl) p.label = lbl;
         current = p;
         s.saveFleet();
@@ -157,37 +199,70 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
     setState(() {
       busy = false;
       shown = snap;
-      stations = snap.stations;
+      stations = mergedStations;
     });
-    _say('Connected: ${snap.plantName.isEmpty ? _brandMeta.$2 : snap.plantName} · ${snap.currentKw.toStringAsFixed(2)} kW live. Values refresh automatically.');
+    final extraNote = mergedStations.length > 1
+        ? ' Found ${mergedStations.length} connected plants — ${isEmp ? 'tap "Import All ${mergedStations.length} Plants" below!' : 'all ${mergedStations.length} plants listed below.'}'
+        : ' Values refresh automatically.';
+    _say('Connected: ${snap.plantName.isEmpty ? _brandMeta.$2 : snap.plantName} · ${snap.currentKw.toStringAsFixed(2)} kW live.$extraNote');
   }
 
-  /// Employee: brings in every other plant found on this portal account.
+  /// Brings in EVERY plant discovered on this inverter account into the fleet at once.
   Future<void> _importAll() async {
     final sec = await _secrets();
+    if (stations.isEmpty) return;
     final known = {for (final f in s.fleet) '${f.cfg.brand}|${f.cfg.username}|${f.cfg.apiKey}|${f.cfg.stationId}'};
     final todo = [for (final st in stations) if (!known.contains('$brand|${username.text.trim()}|${apiKey.text.trim()}|${st.id}')) st];
     if (todo.isEmpty) {
-      _say('All plants on this account are already added.');
+      _say('All ${stations.length} plants on this account are already connected.');
       return;
     }
     setState(() => busy = true);
     var added = 0;
     for (var i = 0; i < todo.length; i++) {
-      _say('Adding plant ${i + 1} of ${todo.length}: ${todo[i].name}...');
-      final cfg = _readConfig(station: todo[i].id);
+      final st = todo[i];
+      _say('Importing plant ${i + 1} of ${todo.length}: ${st.name.isEmpty ? st.id : st.name}...');
+      final cfg = InverterConfig(
+        authMode: authMode,
+        brand: brand,
+        username: username.text.trim(),
+        apiKey: apiKey.text.trim(),
+        stationId: st.id,
+        loggerSerial: st.loggerSerial.isNotEmpty ? st.loggerSerial : loggerSn.text.trim(),
+        inverterSerial: st.inverterSerial.isNotEmpty ? st.inverterSerial : inverterSn.text.trim(),
+        customEndpoint: customUrl.text.trim(),
+      );
       final res = await BackendService.syncInverter(rawBaseUrl: s.prefs.backendUrl, config: cfg, password: sec.pw, apiSecret: sec.secret);
       if (!mounted) return;
-      if (res.ok && res.snapshot != null) {
-        final p = s.addPlant(cfg, res.snapshot!, label: todo[i].name);
-        await CredStore.save('pw_${p.id}', sec.pw);
-        await CredStore.save('sec_${p.id}', sec.secret);
-        added++;
-      }
+      InverterSnapshot? snap = res.ok ? res.snapshot : null;
+      // Fallback to discovered live telemetry if portal throttled secondary per-plant detail request
+      snap ??= InverterSnapshot(
+        brand: brand,
+        authMode: authMode,
+        plantName: st.name.isEmpty ? 'Plant ${st.id}' : st.name,
+        plantStatus: st.status.isNotEmpty ? st.status : ((st.liveKw ?? 0) > 0 ? 'online' : 'standby'),
+        loggerStatus: (st.liveKw ?? 0) > 0 ? 'online' : 'standby',
+        currentKw: st.liveKw ?? 0,
+        todayKwh: st.todayKwh ?? 0,
+        monthKwh: 0,
+        totalKwh: st.totalKwh ?? 0,
+        ratedKw: st.capacityKwp ?? 0,
+        dailyLogs: const [],
+        syncedAt: DateTime.now().millisecondsSinceEpoch,
+        note: '${_brandMeta.$2} · ${st.id}',
+        serial: st.inverterSerial,
+        stations: stations,
+      );
+      final p = s.addPlant(cfg, snap, label: st.name.isEmpty ? snap.plantName : st.name);
+      await CredStore.save('pw_${p.id}', sec.pw);
+      await CredStore.save('sec_${p.id}', sec.secret);
+      current ??= p;
+      shown ??= snap;
+      added++;
     }
     if (!mounted) return;
     setState(() => busy = false);
-    _say('Added $added of ${todo.length} plants. Open the Inverter tab to see them all.', error: added == 0);
+    _say('Imported all $added connected plant${added == 1 ? '' : 's'}! Open the Inverter tab to monitor every plant live.');
   }
 
   Widget _modeChip(String id, IconData icon, String title, String sub) {
@@ -372,42 +447,94 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
                     ),
                     child: Text(statusMsg, style: TextStyle(color: statusError ? C.red : C.green, fontSize: 13, fontWeight: FontWeight.w600)),
                   ),
-                // one portal account, several plants
-                if (stations.length > 1 && isEmp)
+                // All connected plants discovered on this inverter account (works for BOTH Employee & Customer!)
+                if (stations.length > 1)
                   SectionCard(
-                    icon: Icons.apartment_outlined,
-                    title: '${stations.length} plants on this account',
+                    icon: Icons.solar_power_rounded,
+                    iconColor: C.orange,
+                    title: 'All Connected Plants (${stations.length})',
+                    tag: Tag('${stations.length} FOUND', C.green),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      for (final st in stations.take(8))
-                        Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text('• ${st.name.isEmpty ? st.id : st.name}', style: TextStyle(color: C.mute, fontSize: 12.5))),
-                      if (stations.length > 8) Text('and ${stations.length - 8} more', style: TextStyle(color: C.mute, fontSize: 12.5)),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: busy ? null : _importAll,
-                        icon: const Icon(Icons.playlist_add, size: 20),
-                        label: const Text('Import all plants from this account'),
+                      if (isEmp) ...[
+                        FilledButton.icon(
+                          onPressed: busy ? null : _importAll,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: C.green,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          icon: const Icon(Icons.playlist_add_check_rounded, size: 20),
+                          label: Text('Import All ${stations.length} Connected Plants', style: const TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 240),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: stations.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 6),
+                          itemBuilder: (_, idx) {
+                            final st = stations[idx];
+                            final active = stationId.text.trim() == st.id ||
+                                (shown != null && shown!.plantName.isNotEmpty && shown!.plantName == st.name);
+                            final stCol = st.status.toLowerCase() == 'online' || (st.liveKw ?? 0) > 0
+                                ? C.green
+                                : (st.status.toLowerCase() == 'fault' ? C.red : C.mute);
+                            final metrics = <String>[
+                              if (st.capacityKwp != null && st.capacityKwp! > 0) '${st.capacityKwp!.toStringAsFixed(1)} kWp',
+                              if (st.liveKw != null) '${st.liveKw!.toStringAsFixed(2)} kW live',
+                              if (st.todayKwh != null) '${st.todayKwh!.toStringAsFixed(1)} kWh today',
+                            ].join(' · ');
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: busy
+                                  ? null
+                                  : () {
+                                      stationId.text = st.id;
+                                      if (st.inverterSerial.isNotEmpty) inverterSn.text = st.inverterSerial;
+                                      if (st.loggerSerial.isNotEmpty) loggerSn.text = st.loggerSerial;
+                                      _syncNow();
+                                    },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: active ? C.orange.withValues(alpha: .12) : C.card2,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: active ? C.orange : C.line),
+                                ),
+                                child: Row(children: [
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(color: stCol, shape: BoxShape.circle),
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text(
+                                        st.name.isEmpty ? 'Plant ${st.id}' : st.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                                      ),
+                                      Text(
+                                        metrics.isNotEmpty ? metrics : 'Station ID: ${st.id}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: C.mute, fontSize: 11.5),
+                                      ),
+                                    ]),
+                                  ),
+                                  Icon(active ? Icons.check_circle_rounded : Icons.chevron_right_rounded, size: 18, color: active ? C.orange : C.mute),
+                                ]),
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     ]),
-                  ),
-                if (stations.length > 1 && !isEmp)
-                  SectionCard(
-                    icon: Icons.apartment_outlined,
-                    title: 'Choose your plant',
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey('plant_${stationId.text}'),
-                      initialValue: stations.any((x) => x.id == stationId.text.trim()) ? stationId.text.trim() : null,
-                      isExpanded: true,
-                      hint: const Text('Select plant'),
-                      decoration: plainField(),
-                      items: [for (final st in stations) DropdownMenuItem(value: st.id, child: Text(st.name.isEmpty ? st.id : st.name, overflow: TextOverflow.ellipsis))],
-                      onChanged: busy
-                          ? null
-                          : (v) {
-                              if (v == null) return;
-                              stationId.text = v;
-                              _syncNow();
-                            },
-                    ),
                   ),
                 if (snap != null) ...[
                   InverterSpecCard(snap: snap),

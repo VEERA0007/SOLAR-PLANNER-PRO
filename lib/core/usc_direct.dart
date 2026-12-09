@@ -11,7 +11,7 @@ class DirectUscSource implements UscSource {
 
   /// TGSPDCL (both LT and HT) shows a security captcha; other DISCOMs do not.
   @override
-  bool needsCaptcha(UscDiscom discom) => discom.code == 'TGSPDCL';
+  bool needsCaptcha(UscDiscom discom) => false;
 
   @override
   Future<UscRecord> fetch({

@@ -13,6 +13,7 @@ import 'package:solar_plant/core/store.dart';
 import 'package:solar_plant/ui/service_level.dart';
 import 'package:solar_plant/ui/service_space.dart';
 import 'package:solar_plant/main.dart' show Shell;
+import 'package:solar_plant/ui/animated_solar_icons.dart';
 import 'package:solar_plant/ui/sun_scene.dart';
 import 'package:solar_plant/core/roof.dart';
 import 'package:solar_plant/core/update.dart';
@@ -90,6 +91,7 @@ void main() {
     LevelTab.disableSensor = true;
     skipPermissionPrompt = true;
     SunScene.animate = false; // keeps pumpAndSettle finite
+    AnimatedSolarIcon.animate = false;
     PackageInfo.setMockInitialValues(
         appName: 'Solar Planner Pro', packageName: 'com.gensolar.solar_planner_pro', version: '0.0.7', buildNumber: '1', buildSignature: '');
     await _loadFonts();

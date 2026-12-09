@@ -8,6 +8,7 @@ export type InverterBrandId =
   | 'soliscloud'
   | 'sungrow'
   | 'goodwe'
+  | 'polycab'
   | 'fronius'
   | 'enphase'
   | 'custom_bridge';
@@ -91,6 +92,16 @@ export interface DiscoveredCloudPlant {
   inverterSerial?: string;
   loggerSerial?: string;
   status?: string;
+  livePowerKw?: number;
+  todayGenKwh?: number;
+  lifetimeKwh?: number;
+  monthGenKwh?: number;
+  inverterModel?: string;
+  address?: string;
+  hasSmartMeter?: boolean;
+  todayUsageKwh?: number;
+  todayExportKwh?: number;
+  todayImportKwh?: number;
 }
 
 export type LoggerHealthStatus =

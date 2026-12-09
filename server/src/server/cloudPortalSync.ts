@@ -8,7 +8,7 @@ import type {
   InverterPvStringReading,
 } from '../types/inverter.ts';
 
-type CloudPortalBrand = 'soliscloud' | 'solarman' | 'growatt' | 'sungrow' | 'goodwe';
+type CloudPortalBrand = 'soliscloud' | 'solarman' | 'growatt' | 'sungrow' | 'goodwe' | 'polycab';
 
 const CLOUD_PORTAL_BRANDS: CloudPortalBrand[] = [
   'soliscloud',
@@ -16,6 +16,7 @@ const CLOUD_PORTAL_BRANDS: CloudPortalBrand[] = [
   'growatt',
   'sungrow',
   'goodwe',
+  'polycab',
 ];
 
 const BROWSER_UA =
@@ -33,6 +34,7 @@ const ALLOWED_PORTAL_HOST_SUFFIXES = [
   'isolarcloud.com.cn',
   'soliscloud.com',
   'ginlong.com',
+  'polycabmonitoring.com',
 ];
 
 function assertAllowedPortalUrl(rawUrl: string): string {
@@ -379,8 +381,8 @@ async function syncGoodWeSemsPortal(params: PortalSyncParams): Promise<CloudInve
 
   const listCandidates: Array<{ path: string; body: Record<string, unknown> }> = [
     { path: 'v2/HistoryData/QueryPowerStationByHistory', body: {} },
-    { path: 'v3/PowerStation/GetPowerStationList', body: { page_index: 1, page_size: 20 } },
-    { path: 'v1/PowerStation/GetPowerStationList', body: { page_index: 1, page_size: 20 } },
+    { path: 'v3/PowerStation/GetPowerStationList', body: { page_index: 1, page_size: 50 } },
+    { path: 'v1/PowerStation/GetPowerStationList', body: { page_index: 1, page_size: 50 } },
   ];
 
   for (const cand of listCandidates) {
@@ -423,7 +425,7 @@ async function syncGoodWeSemsPortal(params: PortalSyncParams): Promise<CloudInve
 
   const targetStationIds = params.stationId
     ? [params.stationId]
-    : stationList.map((s) => s.id).slice(0, 8);
+    : stationList.map((s) => s.id).slice(0, 50);
 
   if (targetStationIds.length === 0) {
     return {
@@ -498,6 +500,12 @@ async function syncGoodWeSemsPortal(params: PortalSyncParams): Promise<CloudInve
       }
     }
 
+    const detailKpi = (detail.kpi as Record<string, unknown>) || {};
+    const detailPacKw = toKwSmart(pickNum(detailKpi, ['pac']), 'w');
+    const detailTodayKwh = pickNum(detailKpi, ['power', 'day_power']);
+    const detailTotalKwh = pickNum(detailKpi, ['total_power', 'etotal']);
+    const detailMonthKwh = pickNum(detailKpi, ['month_generation']);
+
     discovered.push({
       stationId: psId,
       plantName:
@@ -508,14 +516,17 @@ async function syncGoodWeSemsPortal(params: PortalSyncParams): Promise<CloudInve
       inverterSerial: stationInvSn,
       loggerSerial: stationLogSn,
       status: pickStr(info, ['status']),
+      livePowerKw: detailPacKw,
+      todayGenKwh: detailTodayKwh !== undefined ? round2(Math.max(0, detailTodayKwh)) : undefined,
+      lifetimeKwh: detailTotalKwh !== undefined ? Number(Math.max(0, detailTotalKwh).toFixed(1)) : undefined,
+      monthGenKwh: detailMonthKwh !== undefined ? round2(Math.max(0, detailMonthKwh)) : undefined,
+      address: pickStr(info, ['address']),
     });
 
     if (matchedHere) {
       chosenPsId = psId;
       chosenDetail = detail;
-      break;
-    }
-    if (!chosenDetail) {
+    } else if (!chosenDetail) {
       chosenPsId = psId;
       chosenDetail = detail;
       matchedInvSn = stationInvSn;
@@ -717,6 +728,7 @@ async function syncGoodWeSemsPortal(params: PortalSyncParams): Promise<CloudInve
       statusNote: `GoodWe SEMS Cloud · ${matchedInvSn || chosenPsId}`,
     },
     extendedTelemetry,
+    discoveredPlants: discovered.length > 0 ? discovered : undefined,
     historicalDailyLogs: historicalDailyLogs.length > 0 ? historicalDailyLogs.slice(-30) : undefined,
   };
 }
@@ -816,7 +828,7 @@ async function syncGrowattPortal(params: PortalSyncParams): Promise<CloudInverte
 
   const candidateIds = params.stationId
     ? [params.stationId]
-    : plantItems.map((p) => p.id).slice(0, 8);
+    : plantItems.map((p) => p.id).slice(0, 50);
 
   if (candidateIds.length === 0) {
     return {
@@ -879,6 +891,16 @@ async function syncGrowattPortal(params: PortalSyncParams): Promise<CloudInverte
       }
     }
 
+    const firstDev = devices[0] || {};
+    const grPacKw = toKwSmart(
+      pickNum(plantSummary, ['currentPower', 'pac']) ?? pickNum(firstDev, ['pac', 'power']),
+      'w'
+    );
+    const grTodayKwh =
+      pickNum(plantSummary, ['todayEnergy', 'eToday']) ?? pickNum(firstDev, ['eToday', 'energy']);
+    const grTotalKwh =
+      pickNum(plantSummary, ['totalEnergy', 'eTotal']) ?? pickNum(firstDev, ['eTotal']);
+
     discovered.push({
       stationId: pid,
       plantName:
@@ -888,10 +910,13 @@ async function syncGrowattPortal(params: PortalSyncParams): Promise<CloudInverte
       capacityKwp: toKwSmart(pickNum(plantSummary, ['nominalPower']), 'w'),
       inverterSerial: stationInvSn,
       loggerSerial: stationLogSn,
+      livePowerKw: grPacKw,
+      todayGenKwh: grTodayKwh !== undefined ? round2(Math.max(0, grTodayKwh)) : undefined,
+      lifetimeKwh: grTotalKwh !== undefined ? Number(Math.max(0, grTotalKwh).toFixed(1)) : undefined,
+      status: pickStr(firstDev, ['status']),
     });
 
-    if (matchedHere) break;
-    if (!chosenDevice && devices.length > 0) {
+    if (!matchedHere && !chosenDevice && devices.length > 0) {
       chosenPlantId = pid;
       chosenDevice = devices[0];
       chosenPlantData = plantSummary;
@@ -1030,6 +1055,7 @@ async function syncGrowattPortal(params: PortalSyncParams): Promise<CloudInverte
       statusNote: `Growatt Cloud · ${matchedInvSn || chosenPlantId}`,
     },
     extendedTelemetry,
+    discoveredPlants: discovered.length > 0 ? discovered : undefined,
   };
 }
 
@@ -1268,6 +1294,7 @@ function buildSolisTelemetryResponse(opts: {
   loggerOnline?: boolean;
   historicalDailyLogs: NonNullable<CloudInverterSyncResponse['historicalDailyLogs']>;
   detectedFormat: string;
+  discoveredPlants?: DiscoveredCloudPlant[];
 }): CloudInverterSyncResponse {
   const {
     inverterData: d,
@@ -1421,6 +1448,10 @@ function buildSolisTelemetryResponse(opts: {
       statusNote: `SolisCloud ${statusTag} · ${matchedInvSn || matchedLogSn || chosenStationId || 'Synced'}`,
     },
     extendedTelemetry,
+    discoveredPlants:
+      opts.discoveredPlants && opts.discoveredPlants.length > 0
+        ? opts.discoveredPlants
+        : undefined,
     historicalDailyLogs: historicalDailyLogs.length > 0 ? historicalDailyLogs.slice(-30) : undefined,
   };
 }
@@ -1486,18 +1517,18 @@ async function syncSolisCloudWebLogin(params: PortalSyncParams): Promise<CloudIn
   const [stationRes, invListRes, collectorListRes] = await Promise.all([
     solisWebPost(session, '/station/list', {
       pageNo: 1,
-      pageSize: 30,
+      pageSize: 50,
       stationType: '0',
     }).catch(() => ({ ok: false, status: 0, json: null, rawText: '' })),
     solisWebPost(session, '/inverter/listV2', {
       pageNo: 1,
-      pageSize: 30,
+      pageSize: 50,
       stationType: '0',
       ...(params.stationId ? { stationId: params.stationId } : {}),
     }).catch(() => ({ ok: false, status: 0, json: null, rawText: '' })),
     solisWebPost(session, '/collector/listV2', {
       pageNo: 1,
-      pageSize: 30,
+      pageSize: 50,
       ...(params.stationId ? { stationId: params.stationId } : {}),
     }).catch(() => ({ ok: false, status: 0, json: null, rawText: '' })),
   ]);
@@ -1510,21 +1541,21 @@ async function syncSolisCloudWebLogin(params: PortalSyncParams): Promise<CloudIn
   if (stationRecords.length === 0) {
     const stFallback = await solisWebPost(session, '/station/list', {
       pageNo: 1,
-      pageSize: 30,
+      pageSize: 50,
     }).catch(() => ({ ok: false, status: 0, json: null, rawText: '' }));
     stationRecords = extractSolisRecords(stFallback.json?.data);
   }
   if (stationRecords.length === 0) {
     const stV2 = await solisWebPost(session, '/station/listV2', {
       pageNo: 1,
-      pageSize: 30,
+      pageSize: 50,
     }).catch(() => ({ ok: false, status: 0, json: null, rawText: '' }));
     stationRecords = extractSolisRecords(stV2.json?.data);
   }
 
   // If /inverter/listV2 returned empty, query per-station inverters
   if (invRecords.length === 0 && stationRecords.length > 0) {
-    for (const st of stationRecords.slice(0, 5)) {
+    for (const st of stationRecords.slice(0, 20)) {
       const stId = pickStr(st, ['id', 'stationId']);
       if (!stId) continue;
       const stInvRes = await solisWebPost(session, '/inverter/listV2', {
@@ -1587,10 +1618,70 @@ async function syncSolisCloudWebLogin(params: PortalSyncParams): Promise<CloudIn
       : undefined) ||
     stationRecords[0];
 
+  const buildSolisDiscovered = (
+    recs: Array<Record<string, unknown>>,
+    stations: Array<Record<string, unknown>>
+  ): DiscoveredCloudPlant[] => {
+    const items: DiscoveredCloudPlant[] = [];
+    const seen = new Set<string>();
+    for (const rec of recs) {
+      const stId = pickStr(rec, ['stationId', 'id']) || '';
+      const sn = pickStr(rec, ['sn', 'inverterSn']);
+      const key = `${stId}:${sn || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const stObj = stations.find((s) => pickStr(s, ['id', 'stationId']) === stId);
+      const pacRaw = pickNum(rec, ['pac', 'power']) ?? pickNum(stObj, ['power']);
+      const pacKw = toKwSmart(pacRaw, pickStr(rec, ['pacStr', 'powerStr']) || 'kw');
+      const eToday = pickNum(rec, ['eToday', 'etoday', 'dayEnergy']) ?? pickNum(stObj, ['dayEnergy']);
+      const eTotal = pickNum(rec, ['eTotal', 'etotal', 'allEnergy']) ?? pickNum(stObj, ['allEnergy']);
+      const capRaw = pickNum(rec, ['power', 'capacity']) ?? pickNum(stObj, ['capacity']);
+      items.push({
+        stationId: stId,
+        plantName:
+          pickStr(rec, ['stationName', 'sno']) ||
+          pickStr(stObj, ['stationName', 'sno']) ||
+          'SolisCloud Plant',
+        capacityKwp: capRaw !== undefined ? toKwSmart(capRaw, pickStr(rec, ['powerStr', 'capacityStr']) || 'kw') : undefined,
+        inverterSerial: sn,
+        loggerSerial: pickStr(rec, ['collectorSn', 'collectorsn', 'dataloggerSn']),
+        inverterModel: pickStr(rec, ['model', 'productModel', 'machine']),
+        livePowerKw: pacKw,
+        todayGenKwh: eToday !== undefined ? round2(Math.max(0, eToday)) : undefined,
+        lifetimeKwh: eTotal !== undefined ? Number(Math.max(0, eTotal).toFixed(1)) : undefined,
+        status:
+          String(rec.state ?? stObj?.state) === '1'
+            ? 'Online'
+            : String(rec.state ?? stObj?.state) === '2'
+              ? 'Offline'
+              : 'Alarm',
+      });
+    }
+    // Also include any stations not yet covered by inverter records
+    for (const st of stations) {
+      const stId = pickStr(st, ['id', 'stationId']) || '';
+      if (!stId || items.some((i) => i.stationId === stId)) continue;
+      const pacRaw = pickNum(st, ['power']);
+      items.push({
+        stationId: stId,
+        plantName: pickStr(st, ['stationName', 'sno']) || 'SolisCloud Plant',
+        capacityKwp: pickNum(st, ['capacity']),
+        livePowerKw: toKwSmart(pacRaw, pickStr(st, ['powerStr']) || 'kw'),
+        todayGenKwh: pickNum(st, ['dayEnergy', 'eToday']),
+        lifetimeKwh: pickNum(st, ['allEnergy', 'eTotal']),
+        status:
+          String(st.state) === '1' ? 'Online' : String(st.state) === '2' ? 'Offline' : 'Alarm',
+      });
+    }
+    return items;
+  };
+
+  const solisWebDiscovered = buildSolisDiscovered(invRecords, stationRecords);
+
   if (
     !matchedInv &&
     !matchedCol &&
-    invRecords.length > 1 &&
+    solisWebDiscovered.length > 1 &&
     !params.stationId &&
     !params.inverterSerial &&
     !params.loggerSerial
@@ -1601,20 +1692,8 @@ async function syncSolisCloudWebLogin(params: PortalSyncParams): Promise<CloudIn
       detectedBrand: 'soliscloud',
       providerName: 'SolisCloud',
       requiresPlantSelection: true,
-      discoveredPlants: invRecords.map((rec) => ({
-        stationId: pickStr(rec, ['stationId', 'id']) || '',
-        plantName: pickStr(rec, ['stationName', 'sno']) || 'SolisCloud Plant',
-        capacityKwp: pickNum(rec, ['power', 'capacity']),
-        inverterSerial: pickStr(rec, ['sn', 'inverterSn']),
-        loggerSerial: pickStr(rec, ['collectorSn', 'collectorsn']),
-        status:
-          String(rec.state) === '1'
-            ? 'Online'
-            : String(rec.state) === '2'
-              ? 'Offline'
-              : 'Alarm',
-      })),
-      message: `Found ${invRecords.length} SolisCloud inverters on your account. Select the plant to sync.`,
+      discoveredPlants: solisWebDiscovered,
+      message: `Found ${solisWebDiscovered.length} SolisCloud plants/inverters on your account. Sync all or select a plant below.`,
     };
   }
 
@@ -1772,6 +1851,7 @@ async function syncSolisCloudWebLogin(params: PortalSyncParams): Promise<CloudIn
     loggerOnline,
     historicalDailyLogs,
     detectedFormat: 'soliscloud_web_login',
+    discoveredPlants: solisWebDiscovered,
   });
 }
 
@@ -1844,12 +1924,13 @@ async function syncSolisCloudPortal(params: PortalSyncParams): Promise<CloudInve
     }
   }
 
+  let solisApiDiscovered: DiscoveredCloudPlant[] = [];
   // Step 2: If no inverterDetail yet (e.g. only Logger S/N or Station ID provided), scan inverterDetailList
   if (!inverterData) {
     const listRes = await solisSignedPost(
       apiBase,
       '/v1/api/inverterDetailList',
-      { pageNo: 1, pageSize: 20, ...(params.stationId ? { stationId: params.stationId } : {}) },
+      { pageNo: 1, pageSize: 50, ...(params.stationId ? { stationId: params.stationId } : {}) },
       keyId,
       keySecret
     );
@@ -1873,6 +1954,29 @@ async function syncSolisCloudPortal(params: PortalSyncParams): Promise<CloudInve
       };
     }
 
+    solisApiDiscovered = records.map((rec) => {
+      const pacKw = toKwSmart(pickNum(rec, ['pac']), pickStr(rec, ['pacStr']) || 'kw');
+      const eToday = pickNum(rec, ['eToday', 'etoday']);
+      const eTotal = pickNum(rec, ['eTotal', 'etotal']);
+      return {
+        stationId: pickStr(rec, ['stationId']) || '',
+        plantName: pickStr(rec, ['stationName']) || 'SolisCloud Plant',
+        capacityKwp: pickNum(rec, ['power']),
+        inverterSerial: pickStr(rec, ['sn']),
+        loggerSerial: pickStr(rec, ['collectorSn']),
+        inverterModel: pickStr(rec, ['model', 'productModel', 'machine']),
+        livePowerKw: pacKw,
+        todayGenKwh: eToday !== undefined ? round2(Math.max(0, eToday)) : undefined,
+        lifetimeKwh: eTotal !== undefined ? Number(Math.max(0, eTotal).toFixed(1)) : undefined,
+        status:
+          String(rec.state) === '1'
+            ? 'Online'
+            : String(rec.state) === '2'
+              ? 'Offline'
+              : 'Alarm',
+      };
+    });
+
     const matchedRec = records.find((rec) => {
       const sn = pickStr(rec, ['sn']);
       const col = pickStr(rec, ['collectorSn']);
@@ -1884,7 +1988,7 @@ async function syncSolisCloudPortal(params: PortalSyncParams): Promise<CloudInve
 
     if (
       !matchedRec &&
-      records.length > 1 &&
+      solisApiDiscovered.length > 1 &&
       !params.stationId &&
       !params.inverterSerial &&
       !params.loggerSerial
@@ -1895,20 +1999,8 @@ async function syncSolisCloudPortal(params: PortalSyncParams): Promise<CloudInve
         detectedBrand: 'soliscloud',
         providerName: 'SolisCloud',
         requiresPlantSelection: true,
-        discoveredPlants: records.map((rec) => ({
-          stationId: pickStr(rec, ['stationId']) || '',
-          plantName: pickStr(rec, ['stationName']) || 'SolisCloud Plant',
-          capacityKwp: pickNum(rec, ['power']),
-          inverterSerial: pickStr(rec, ['sn']),
-          loggerSerial: pickStr(rec, ['collectorSn']),
-          status:
-            String(rec.state) === '1'
-              ? 'Online'
-              : String(rec.state) === '2'
-                ? 'Offline'
-                : 'Alarm',
-        })),
-        message: `Found ${records.length} SolisCloud inverters on your account. Select the plant to sync.`,
+        discoveredPlants: solisApiDiscovered,
+        message: `Found ${solisApiDiscovered.length} SolisCloud plants/inverters on your account. Sync all or select a plant below.`,
       };
     }
 
@@ -1996,6 +2088,7 @@ async function syncSolisCloudPortal(params: PortalSyncParams): Promise<CloudInve
     loggerOnline,
     historicalDailyLogs,
     detectedFormat: 'soliscloud_api',
+    discoveredPlants: solisApiDiscovered,
   });
 }
 
@@ -2105,18 +2198,18 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
   const authHeader = `bearer ${accessToken}`;
 
   if (useOpenApi) {
-    // 1. List stations
+    // 1. List stations (up to 50 plants connected to account)
     const stResp = await portalFetch(`${apiBase}/station/v1.0/list?language=en`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: authHeader },
-      body: JSON.stringify({ page: 1, size: 20 }),
+      body: JSON.stringify({ page: 1, size: 50 }),
     });
     const stJson = (await stResp.json().catch(() => null)) as {
       stationList?: Array<Record<string, unknown>>;
     } | null;
     const stations = Array.isArray(stJson?.stationList) ? stJson.stationList : [];
 
-    // 2. Match device/station by Inverter S/N & Logger S/N
+    // 2. Match device/station by Inverter S/N & Logger S/N and collect all connected plants
     let chosenStation =
       (params.stationId
         ? stations.find((s) => String(s.id) === params.stationId)
@@ -2128,10 +2221,14 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
     let serialMatchVerified = false;
     let loggerSignalPct: number | undefined;
     let loggerOnline: boolean | undefined;
+    const solarmanDiscovered: DiscoveredCloudPlant[] = [];
 
-    for (const st of stations.slice(0, 6)) {
+    for (const st of stations.slice(0, 50)) {
       const sid = pickStr(st, ['id']);
       if (!sid) continue;
+      let stInvSn: string | undefined;
+      let stLogSn: string | undefined;
+      let stModel: string | undefined;
       try {
         const dResp = await portalFetch(`${apiBase}/station/v1.0/device?language=en`, {
           method: 'POST',
@@ -2153,20 +2250,22 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
             (params.loggerSerial && serialsMatch(params.loggerSerial, pickStr(dv, ['deviceSn'])))
         );
 
+        stInvSn = pickStr(invDev, ['deviceSn']);
+        stLogSn = pickStr(colDev, ['deviceSn']);
+        stModel = pickStr(invDev, ['deviceModel', 'productName', 'model', 'deviceTypeName', 'name']);
+
         const invMatch = params.inverterSerial
-          ? serialsMatch(params.inverterSerial, pickStr(invDev, ['deviceSn']))
+          ? serialsMatch(params.inverterSerial, stInvSn)
           : false;
         const logMatch = params.loggerSerial
-          ? serialsMatch(params.loggerSerial, pickStr(colDev, ['deviceSn']))
+          ? serialsMatch(params.loggerSerial, stLogSn)
           : false;
 
         const isChosen = sid === pickStr(chosenStation, ['id']);
         if (isChosen || invMatch || logMatch) {
-          matchedInvSn = pickStr(invDev, ['deviceSn']) || matchedInvSn;
-          matchedLogSn = pickStr(colDev, ['deviceSn']) || matchedLogSn;
-          matchedInverterModel =
-            pickStr(invDev, ['deviceModel', 'productName', 'model', 'deviceTypeName', 'name']) ||
-            matchedInverterModel;
+          matchedInvSn = stInvSn || matchedInvSn;
+          matchedLogSn = stLogSn || matchedLogSn;
+          matchedInverterModel = stModel || matchedInverterModel;
           matchedFirmwareVersion =
             pickStr(invDev, ['firmwareVersion', 'version', 'swVersion']) || matchedFirmwareVersion;
           if (colDev?.connectStatus !== undefined) {
@@ -2178,11 +2277,45 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
           chosenStation = st;
           serialMatchVerified =
             (!params.inverterSerial || invMatch) && (!params.loggerSerial || logMatch);
-          break;
         }
       } catch {
         // Continue checking stations
       }
+
+      const stPowW = pickNum(st, ['generationPower']);
+      const stToday = pickNum(st, ['generationValue']);
+      const stTotal = pickNum(st, ['generationTotal']);
+      solarmanDiscovered.push({
+        stationId: sid,
+        plantName: pickStr(st, ['name']) || `Solarman Plant ${sid}`,
+        capacityKwp: toKwSmart(pickNum(st, ['installedCapacity']), 'kw'),
+        inverterSerial: stInvSn,
+        loggerSerial: stLogSn,
+        inverterModel: stModel,
+        livePowerKw: stPowW !== undefined ? round2(Math.max(0, stPowW / 1000)) : undefined,
+        todayGenKwh: stToday !== undefined ? round2(Math.max(0, stToday)) : undefined,
+        lifetimeKwh: stTotal !== undefined ? Number(Math.max(0, stTotal).toFixed(1)) : undefined,
+        address: pickStr(st, ['locationAddress']),
+        status: pickStr(st, ['networkStatus']),
+      });
+    }
+
+    if (
+      !params.stationId &&
+      !serialMatchVerified &&
+      solarmanDiscovered.length > 1 &&
+      !params.inverterSerial &&
+      !params.loggerSerial
+    ) {
+      return {
+        ok: false,
+        brand: 'solarman',
+        detectedBrand: 'solarman',
+        providerName: 'Solarman',
+        requiresPlantSelection: true,
+        discoveredPlants: solarmanDiscovered,
+        message: `Found ${solarmanDiscovered.length} Solarman plants on your account. Sync all or select a plant below.`,
+      };
     }
 
     const chosenStationId = params.stationId || pickStr(chosenStation, ['id']);
@@ -2315,11 +2448,12 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
         statusNote: `Solarman Cloud · ${matchedInvSn || chosenStationId || 'Synced'}`,
       },
       extendedTelemetry,
+      discoveredPlants: solarmanDiscovered.length > 0 ? solarmanDiscovered : undefined,
     };
   }
 
-  // Web OAuth path (globalhome / globalpro)
-  const webStResp = await portalFetch(`${webApiOrigin}/maintain-s/operating/station/v2/search?page=1&size=20&order.direction=DESC&order.property=id`, {
+  // Web OAuth path (globalhome / globalpro) — fetch up to 50 connected stations
+  const webStResp = await portalFetch(`${webApiOrigin}/maintain-s/operating/station/v2/search?page=1&size=50&order.direction=DESC&order.property=id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: authHeader },
     body: JSON.stringify({}),
@@ -2328,8 +2462,7 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
     data?: Array<Record<string, unknown>>;
   } | null;
   const webStations = Array.isArray(webStJson?.data) ? webStJson.data : [];
-  const chosen = webStations[0];
-  if (!chosen) {
+  if (webStations.length === 0) {
     return {
       ok: false,
       brand: 'solarman',
@@ -2337,6 +2470,44 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
       error: 'Signed in to Solarman, but no stations were returned for this account.',
     };
   }
+
+  const webDiscovered: DiscoveredCloudPlant[] = webStations.slice(0, 50).map((st) => {
+    const pW = pickNum(st, ['generationPower']) ?? 0;
+    const tVal = pickNum(st, ['generationValue']);
+    const totVal = pickNum(st, ['generationTotal']);
+    return {
+      stationId: pickStr(st, ['id']) || '',
+      plantName: pickStr(st, ['name']) || 'Solarman Plant',
+      capacityKwp: pickNum(st, ['installedCapacity']),
+      livePowerKw: round2(Math.max(0, pW / 1000)),
+      todayGenKwh: tVal !== undefined ? round2(Math.max(0, tVal)) : undefined,
+      lifetimeKwh: totVal !== undefined ? Number(Math.max(0, totVal).toFixed(1)) : undefined,
+      address: pickStr(st, ['locationAddress']),
+      status: pickStr(st, ['networkStatus']),
+    };
+  });
+
+  if (
+    !params.stationId &&
+    webDiscovered.length > 1 &&
+    !params.inverterSerial &&
+    !params.loggerSerial
+  ) {
+    return {
+      ok: false,
+      brand: 'solarman',
+      detectedBrand: 'solarman',
+      providerName: 'Solarman',
+      requiresPlantSelection: true,
+      discoveredPlants: webDiscovered,
+      message: `Found ${webDiscovered.length} Solarman plants on your account. Sync all or select a plant below.`,
+    };
+  }
+
+  const chosen =
+    (params.stationId
+      ? webStations.find((s) => String(s.id) === params.stationId)
+      : undefined) || webStations[0];
   const genPowerW = pickNum(chosen, ['generationPower']) ?? 0;
   const genToday = pickNum(chosen, ['generationValue']) ?? 0;
   const genTotal = pickNum(chosen, ['generationTotal']);
@@ -2362,6 +2533,7 @@ async function syncSolarmanPortal(params: PortalSyncParams): Promise<CloudInvert
       syncedAtIst: stamp.ist,
       statusNote: `Solarman Web · ${pickStr(chosen, ['name']) || 'Synced'}`,
     },
+    discoveredPlants: webDiscovered.length > 0 ? webDiscovered : undefined,
   };
 }
 
@@ -2432,7 +2604,7 @@ async function syncSungrowPortal(params: PortalSyncParams): Promise<CloudInverte
       sys_code: '900',
       lang: '_en_US',
       curPage: 1,
-      size: 20,
+      size: 50,
     }),
   });
   const psJson = (await psResp.json().catch(() => null)) as {
@@ -2458,7 +2630,7 @@ async function syncSungrowPortal(params: PortalSyncParams): Promise<CloudInverte
   let serialMatchVerified = false;
   const discovered: DiscoveredCloudPlant[] = [];
 
-  for (const pl of plants.slice(0, 6)) {
+  for (const pl of plants.slice(0, 50)) {
     const psId = pickStr(pl, ['ps_id']);
     if (!psId) continue;
     let invSn: string | undefined;
@@ -2515,6 +2687,33 @@ async function syncSungrowPortal(params: PortalSyncParams): Promise<CloudInverte
       // Continue
     }
 
+    const extractPlMetric = (field: unknown) => {
+      if (field && typeof field === 'object' && 'value' in field) {
+        const f = field as { value?: unknown; unit?: string };
+        return { val: numVal(f.value), unit: f.unit };
+      }
+      return { val: numVal(field), unit: undefined };
+    };
+    const plCurr = extractPlMetric(pl.curr_power);
+    const plToday = extractPlMetric(pl.today_energy);
+    const plTotal = extractPlMetric(pl.total_energy);
+    const plTodayKwh =
+      plToday.val !== undefined
+        ? (plToday.unit || '').toLowerCase() === 'mwh'
+          ? plToday.val * 1000
+          : (plToday.unit || '').toLowerCase() === 'wh'
+            ? plToday.val / 1000
+            : plToday.val
+        : undefined;
+    const plTotalKwh =
+      plTotal.val !== undefined
+        ? (plTotal.unit || '').toLowerCase() === 'mwh'
+          ? plTotal.val * 1000
+          : (plTotal.unit || '').toLowerCase() === 'wh'
+            ? plTotal.val / 1000
+            : plTotal.val
+        : undefined;
+
     discovered.push({
       stationId: psId,
       plantName: pickStr(pl, ['ps_name']) || `Sungrow Plant ${psId}`,
@@ -2524,9 +2723,11 @@ async function syncSungrowPortal(params: PortalSyncParams): Promise<CloudInverte
       ),
       inverterSerial: invSn,
       loggerSerial: logSn,
+      livePowerKw: toKwSmart(plCurr.val, plCurr.unit),
+      todayGenKwh: plTodayKwh !== undefined ? round2(Math.max(0, plTodayKwh)) : undefined,
+      lifetimeKwh: plTotalKwh !== undefined ? Number(Math.max(0, plTotalKwh).toFixed(1)) : undefined,
+      status: String(pl.ps_status) === '1' ? 'Online' : String(pl.ps_status) === '0' ? 'Offline' : undefined,
     });
-
-    if (matchedHere) break;
   }
 
   if (
@@ -2615,6 +2816,372 @@ async function syncSungrowPortal(params: PortalSyncParams): Promise<CloudInverte
       statusNote: `Sungrow iSolarCloud · ${matchedInvSn || pickStr(chosenPlant, ['ps_id']) || 'Synced'}`,
     },
     extendedTelemetry,
+    discoveredPlants: discovered.length > 0 ? discovered : undefined,
+  };
+}
+
+// ============================================================================
+// 6. POLYCAB SOLAR MONITORING (https://pv.polycabmonitoring.com/dist/#/login/index)
+// ============================================================================
+const POLYCAB_API_BASE =
+  'https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php/Senergytec/web/v2';
+const POLYCAB_SIGN_KEY = '05469137076236813460585715952089';
+const POLYCAB_SIGN_IV = '5161557162012237';
+
+function polycabSignPayload(payload: Record<string, unknown>): string {
+  const keys = Object.keys(payload)
+    .filter(
+      (k) =>
+        payload[k] !== '' &&
+        payload[k] !== undefined &&
+        typeof payload[k] !== 'boolean' &&
+        payload[k] !== null
+    )
+    .sort();
+  let raw = '';
+  for (const k of keys) {
+    raw += Array.isArray(payload[k]) ? `${k}=Array&` : `${k}=${payload[k]}&`;
+  }
+  raw = `${raw.replace(/^&+|&+$/g, '')}&${POLYCAB_SIGN_KEY}`;
+  const cipher = crypto.createCipheriv(
+    'aes-256-cbc',
+    Buffer.from(POLYCAB_SIGN_KEY, 'utf8'),
+    Buffer.from(POLYCAB_SIGN_IV, 'utf8')
+  );
+  return cipher.update(raw, 'utf8', 'base64') + cipher.final('base64');
+}
+
+async function polycabPost(
+  path: string,
+  payload: Record<string, unknown>,
+  token = ''
+): Promise<Record<string, unknown> | null> {
+  const signedBody = { sign: polycabSignPayload(payload), ...payload };
+  const resp = await portalFetch(
+    `${POLYCAB_API_BASE}${path}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: token,
+        Origin: 'https://pv.polycabmonitoring.com',
+        Referer: 'https://pv.polycabmonitoring.com/dist/',
+      },
+      body: JSON.stringify(signedBody),
+    },
+    12_000
+  );
+  if (!resp.ok) return null;
+  const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+  return json && typeof json === 'object' ? json : null;
+}
+
+async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverterSyncResponse> {
+  const username = params.username.trim();
+  const password = params.password.replace(/\\/, '');
+
+  const loginJson = await polycabPost('/Inverterapi/UserLogin_v1', {
+    MemberID: username,
+    Password: password,
+    type: '1',
+  });
+
+  if (!loginJson || String(loginJson.status || '').toLowerCase() !== 'ok') {
+    const errMsg = pickStr(loginJson, ['message', 'msg', 'error']);
+    return {
+      ok: false,
+      brand: 'polycab',
+      providerName: 'Polycab Solar Monitoring',
+      error:
+        errMsg ||
+        'Polycab Solar Monitoring login failed. Verify your pv.polycabmonitoring.com username and password.',
+    };
+  }
+
+  const token = pickStr(loginJson, ['token']) || '';
+  const memberAutoId = pickStr(loginJson, ['MemberAutoID', 'memberAutoId', 'AutoID', 'id']) || '';
+  if (!token || !memberAutoId) {
+    return {
+      ok: false,
+      brand: 'polycab',
+      providerName: 'Polycab Solar Monitoring',
+      error: 'Signed in to Polycab Solar Monitoring, but session token was missing.',
+    };
+  }
+
+  const groupListJson = await polycabPost(
+    '/Inverterapi/GroupList',
+    { MemberAutoID: memberAutoId, inputValue: '' },
+    token
+  );
+  const rawGroups = Array.isArray(groupListJson?.AllGroupList)
+    ? (groupListJson.AllGroupList as Array<Record<string, unknown>>)
+    : [];
+
+  const groups = rawGroups.filter((g) => g && g.view !== false).slice(0, 50);
+  const fallbackGroups = groups.length > 0 ? groups : rawGroups.slice(0, 50);
+
+  // Build full list of ALL connected Polycab plants (with live telemetry from GroupList!)
+  const discovered: DiscoveredCloudPlant[] = [];
+  let chosenGroup: Record<string, unknown> | null = null;
+  let chosenGroupInverters: Array<Record<string, unknown>> = [];
+  let matchedInvSn = params.inverterSerial;
+  let matchedLogSn = params.loggerSerial;
+  let serialMatchVerified = false;
+
+  const parseStatusFromGroup = (g: Record<string, unknown>): string => {
+    const st = (g.InverterStatus as Record<string, unknown>) || {};
+    if ((numVal(st.Green) ?? 0) > 0) return 'Online';
+    if ((numVal(st.red) ?? 0) > 0) return 'Fault';
+    if ((numVal(st.yellow) ?? 0) > 0) return 'Standby';
+    if ((numVal(st.gray) ?? 0) > 0) return 'Offline';
+    return (numVal(g.CurrPac) ?? 0) > 0 ? 'Online' : 'Offline';
+  };
+
+  for (const g of fallbackGroups) {
+    const gid = pickStr(g, ['GroupAutoID', 'AutoId', 'AutoID', 'id']) || '';
+    if (!gid) continue;
+    const pacW = pickNum(g, ['CurrPac', 'pac']) ?? 0;
+    const eTodayWh = pickNum(g, ['EToday', 'eToday']);
+    const eTotalWh = pickNum(g, ['ETotal', 'eTotal']);
+    const kwp = pickNum(g, ['GoodsKWP', 'kwp', 'capacity']);
+    const plantName =
+      pickStr(g, ['GoodsTypeName', 'GroupName', 'name']) || `Polycab Plant ${gid}`;
+    const address = pickStr(g, ['Address', 'address']);
+    const status = parseStatusFromGroup(g);
+
+    // Fetch devices for matching or when small fleet / chosen plant
+    let gInvSn: string | undefined;
+    let gModel: string | undefined;
+    const shouldInspectDevices =
+      Boolean(params.stationId && params.stationId === gid) ||
+      Boolean(params.inverterSerial || params.loggerSerial) ||
+      fallbackGroups.length <= 12;
+
+    if (shouldInspectDevices) {
+      try {
+        const devListJson = await polycabPost(
+          '/Inverterapi/GroupDetailList',
+          { MemberAutoID: memberAutoId, GroupAutoID: gid },
+          token
+        );
+        const invList = Array.isArray(devListJson?.AllInverterList)
+          ? (devListJson.AllInverterList as Array<Record<string, unknown>>)
+          : [];
+        if (invList.length > 0) {
+          gInvSn = pickStr(invList[0], ['GoodsID', 'InverterSN', 'sn']);
+          gModel = pickStr(invList[0], ['ModelName', 'GoodsName', 'model']);
+        }
+        const matchedDev = invList.find((inv) => {
+          const sn = pickStr(inv, ['GoodsID', 'InverterSN', 'sn']);
+          const log = pickStr(inv, ['DataLogger', 'LoggerSN', 'WifiSN']);
+          return (
+            (params.inverterSerial && serialsMatch(params.inverterSerial, sn)) ||
+            (params.loggerSerial &&
+              (serialsMatch(params.loggerSerial, log) || serialsMatch(params.loggerSerial, sn)))
+          );
+        });
+        if (matchedDev) {
+          chosenGroup = g;
+          chosenGroupInverters = invList;
+          matchedInvSn = pickStr(matchedDev, ['GoodsID', 'InverterSN', 'sn']) || matchedInvSn;
+          matchedLogSn = pickStr(matchedDev, ['DataLogger', 'LoggerSN', 'WifiSN']) || matchedLogSn;
+          serialMatchVerified = true;
+        } else if (params.stationId && params.stationId === gid) {
+          chosenGroup = g;
+          chosenGroupInverters = invList;
+          matchedInvSn = gInvSn || matchedInvSn;
+        } else if (!chosenGroup) {
+          chosenGroup = g;
+          chosenGroupInverters = invList;
+          matchedInvSn = gInvSn || matchedInvSn;
+        }
+      } catch {
+        // Continue
+      }
+    }
+
+    discovered.push({
+      stationId: gid,
+      plantName,
+      capacityKwp: kwp !== undefined ? round2(kwp) : undefined,
+      inverterSerial: gInvSn,
+      inverterModel: gModel,
+      livePowerKw: round2(Math.max(0, pacW / 1000)),
+      todayGenKwh: eTodayWh !== undefined ? round2(Math.max(0, eTodayWh / 1000)) : undefined,
+      lifetimeKwh: eTotalWh !== undefined ? Number(Math.max(0, eTotalWh / 1000).toFixed(1)) : undefined,
+      address,
+      status,
+    });
+  }
+
+  // Fallback: if no plant groups exist, query standalone member inverters via getAllMemberInverter
+  if (discovered.length === 0) {
+    const allInvJson = await polycabPost(
+      '/Inverterapi/getAllMemberInverter',
+      { AutoId: '', MemberAutoID: memberAutoId },
+      token
+    );
+    const invs = Array.isArray(allInvJson?.inverterlist)
+      ? (allInvJson.inverterlist as Array<Record<string, unknown>>)
+      : [];
+    if (invs.length === 0) {
+      return {
+        ok: false,
+        brand: 'polycab',
+        providerName: 'Polycab Solar Monitoring',
+        error: 'Signed in to Polycab Solar Monitoring, but no plants or inverters were found under this account.',
+      };
+    }
+    for (const inv of invs.slice(0, 50)) {
+      const id = pickStr(inv, ['AutoId', 'AutoID', 'GoodsID']) || '';
+      const sn = pickStr(inv, ['GoodsID', 'InverterSN']);
+      discovered.push({
+        stationId: id,
+        plantName: pickStr(inv, ['GoodsName', 'GoodsID']) || `Polycab Inverter ${sn || id}`,
+        inverterSerial: sn,
+        livePowerKw: toKwSmart(pickNum(inv, ['CurrPac']), 'w'),
+        todayGenKwh:
+          pickNum(inv, ['EToday']) !== undefined ? round2((pickNum(inv, ['EToday']) ?? 0) / 1000) : undefined,
+        lifetimeKwh:
+          pickNum(inv, ['ETotal']) !== undefined ? Number(((pickNum(inv, ['ETotal']) ?? 0) / 1000).toFixed(1)) : undefined,
+      });
+    }
+  }
+
+  if (
+    !params.stationId &&
+    !serialMatchVerified &&
+    discovered.length > 1 &&
+    !params.inverterSerial &&
+    !params.loggerSerial
+  ) {
+    return {
+      ok: false,
+      brand: 'polycab',
+      detectedBrand: 'polycab',
+      providerName: 'Polycab Solar Monitoring',
+      requiresPlantSelection: true,
+      discoveredPlants: discovered,
+      message: `Found ${discovered.length} Polycab Solar plants on your account. Sync all or select a plant below.`,
+    };
+  }
+
+  if (!chosenGroup && fallbackGroups.length > 0) {
+    chosenGroup =
+      (params.stationId
+        ? fallbackGroups.find(
+            (g) => pickStr(g, ['GroupAutoID', 'AutoId', 'AutoID', 'id']) === params.stationId
+          )
+        : undefined) || fallbackGroups[0];
+  }
+
+  const chosenId =
+    pickStr(chosenGroup, ['GroupAutoID', 'AutoId', 'AutoID', 'id']) ||
+    discovered[0]?.stationId ||
+    '';
+
+  // Fetch detailed GroupDetailInfo & GroupDetailList for the selected plant
+  let detailInfo: Record<string, unknown> = {};
+  if (chosenId) {
+    const [infoRes, listRes] = await Promise.all([
+      polycabPost(
+        '/Inverterapi/GroupDetailInfo',
+        { GroupAutoID: chosenId, MemberAutoID: memberAutoId },
+        token
+      ).catch(() => null),
+      chosenGroupInverters.length === 0
+        ? polycabPost(
+            '/Inverterapi/GroupDetailList',
+            { MemberAutoID: memberAutoId, GroupAutoID: chosenId },
+            token
+          ).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    if (infoRes) detailInfo = infoRes;
+    if (listRes && Array.isArray(listRes.AllInverterList)) {
+      chosenGroupInverters = listRes.AllInverterList as Array<Record<string, unknown>>;
+    }
+  }
+
+  const primaryInv = chosenGroupInverters[0] || {};
+  const stamp = toIstStamp();
+
+  const pacW =
+    pickNum(detailInfo, ['CurrPac', 'pac']) ??
+    pickNum(chosenGroup, ['CurrPac', 'pac']) ??
+    pickNum(primaryInv, ['CurrPac']) ??
+    0;
+  const eTodayWh =
+    pickNum(detailInfo, ['EToday', 'eToday']) ??
+    pickNum(chosenGroup, ['EToday', 'eToday']) ??
+    pickNum(primaryInv, ['EToday']) ??
+    0;
+  const eTotalWh =
+    pickNum(detailInfo, ['ETotal', 'eTotal']) ??
+    pickNum(chosenGroup, ['ETotal', 'eTotal']) ??
+    pickNum(primaryInv, ['ETotal']);
+  const eMonthWh = pickNum(detailInfo, ['EMonth', 'eMonth']);
+  const capacityKwp =
+    pickNum(detailInfo, ['GoodsKWP', 'kwp']) ??
+    pickNum(chosenGroup, ['GoodsKWP', 'kwp']) ??
+    discovered.find((d) => d.stationId === chosenId)?.capacityKwp;
+
+  const finalInvSn =
+    matchedInvSn || pickStr(primaryInv, ['GoodsID', 'InverterSN', 'sn']) || undefined;
+  const finalModel = pickStr(primaryInv, ['ModelName', 'GoodsName', 'model']);
+  const plantName =
+    pickStr(chosenGroup, ['GoodsTypeName', 'GroupName', 'name']) ||
+    discovered.find((d) => d.stationId === chosenId)?.plantName ||
+    'Polycab Solar Plant';
+  const statusText = chosenGroup ? parseStatusFromGroup(chosenGroup) : pacW > 0 ? 'Online' : 'Offline';
+
+  const extendedTelemetry = compactExtendedTelemetry({
+    inverterStatus:
+      statusText === 'Online'
+        ? 'online'
+        : statusText === 'Fault'
+          ? 'fault'
+          : statusText === 'Standby'
+            ? 'standby'
+            : 'offline',
+    inverterStatusText: statusText,
+    inverterModel: finalModel,
+    matchedInverterSerial: finalInvSn,
+    matchedLoggerSerial: matchedLogSn,
+    serialMatchVerified,
+    monthGenKwh: eMonthWh !== undefined ? round2(Math.max(0, eMonthWh / 1000)) : undefined,
+    portalRegion: 'pv.polycabmonitoring.com',
+  });
+
+  return {
+    ok: true,
+    brand: 'polycab',
+    detectedBrand: 'polycab',
+    providerName: 'Polycab Solar Monitoring',
+    detectedFormat: 'polycab_senergytec_cloud',
+    detectedStationId: chosenId,
+    detectedPlantName: plantName,
+    detectedInverterSerial: finalInvSn,
+    detectedLoggerSerial: matchedLogSn,
+    detectedModelName: finalModel,
+    serialMatchVerified,
+    detectedCapacityKwp: capacityKwp !== undefined ? round2(capacityKwp) : undefined,
+    message: `Synced live Polycab Solar telemetry for ${plantName}${discovered.length > 1 ? ` (${discovered.length} plants connected)` : ''}`,
+    telemetry: {
+      dateKey: stamp.dateKey,
+      todayGenKwh: round2(Math.max(0, eTodayWh / 1000)),
+      livePowerKw: round2(Math.max(0, pacW / 1000)),
+      ...(eTotalWh !== undefined
+        ? { lifetimeKwh: Number(Math.max(0, eTotalWh / 1000).toFixed(1)) }
+        : {}),
+      hasSmartMeter: false,
+      syncedAtIso: stamp.iso,
+      syncedAtIst: stamp.ist,
+      statusNote: `Polycab Solar Monitoring · ${finalInvSn || chosenId || 'Synced'}`,
+    },
+    extendedTelemetry,
+    discoveredPlants: discovered.length > 0 ? discovered : undefined,
   };
 }
 
@@ -2627,24 +3194,27 @@ function inferPortalTryOrder(params: PortalSyncParams): CloudPortalBrand[] {
   const user = params.username.trim();
 
   if (looksLikeSolisKeyId(user)) {
-    return ['soliscloud', 'goodwe', 'growatt', 'solarman', 'sungrow'];
+    return ['soliscloud', 'goodwe', 'growatt', 'solarman', 'sungrow', 'polycab'];
   }
   if (/^(90|50|GW|GE)/.test(inv)) {
-    return ['goodwe', 'growatt', 'solarman', 'sungrow', 'soliscloud'];
+    return ['goodwe', 'growatt', 'solarman', 'sungrow', 'soliscloud', 'polycab'];
   }
   if (
     /^(100|110|120|140|150|160|170|180|181)/.test(inv) ||
     /^(S2|S3|300|400|5A1)/.test(log)
   ) {
-    return ['soliscloud', 'solarman', 'goodwe', 'growatt', 'sungrow'];
+    return ['soliscloud', 'solarman', 'goodwe', 'growatt', 'sungrow', 'polycab'];
   }
   if (/^(17|21|23|27|29|31)\d{8}$/.test(log)) {
-    return ['solarman', 'goodwe', 'growatt', 'sungrow', 'soliscloud'];
+    return ['solarman', 'polycab', 'goodwe', 'growatt', 'sungrow', 'soliscloud'];
+  }
+  if (/^(PSIS|PSHS|PC|SEN)/.test(inv)) {
+    return ['polycab', 'solarman', 'soliscloud', 'goodwe', 'growatt', 'sungrow'];
   }
   if (/^(SH|SG|A2|B2)/.test(inv)) {
-    return ['sungrow', 'goodwe', 'growatt', 'solarman', 'soliscloud'];
+    return ['sungrow', 'goodwe', 'growatt', 'solarman', 'soliscloud', 'polycab'];
   }
-  return ['soliscloud', 'goodwe', 'growatt', 'sungrow', 'solarman'];
+  return ['soliscloud', 'polycab', 'goodwe', 'growatt', 'sungrow', 'solarman'];
 }
 
 async function runSinglePortalAdapter(
@@ -2662,6 +3232,8 @@ async function runSinglePortalAdapter(
       return syncSolarmanPortal(params);
     case 'sungrow':
       return syncSungrowPortal(params);
+    case 'polycab':
+      return syncPolycabPortal(params);
   }
 }
 
@@ -2756,7 +3328,7 @@ export async function handleInverterPortalSync(req: express.Request, res: expres
       brand: order[0],
       error:
         errors[0] ||
-        'Could not authenticate against SolisCloud, Solarman, Growatt, Sungrow, or GoodWe with these credentials. Select your exact inverter brand and re-verify your portal login.',
+        'Could not authenticate against SolisCloud, Polycab, Solarman, Growatt, Sungrow, or GoodWe with these credentials. Select your exact inverter brand and re-verify your portal login.',
     });
   } catch (err) {
     res.status(200).json({
@@ -2782,6 +3354,7 @@ export async function handleInverterPortalPing(req: express.Request, res: expres
     growatt: 'https://server.growatt.com',
     sungrow: 'https://gateway.isolarcloud.com.hk',
     goodwe: 'https://www.semsportal.com',
+    polycab: 'https://pv.polycabmonitoring.com',
   };
 
   const targetUrl = probeUrlByBrand[rawBrand] || probeUrlByBrand.soliscloud;

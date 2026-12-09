@@ -5,6 +5,7 @@ import '../core/firebase_config.dart';
 import '../core/firebase_service.dart';
 import 'firebase_auth_dialog.dart';
 import '../core/store.dart';
+import 'animated_solar_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -79,7 +80,7 @@ class _LoginPageState extends State<LoginPage> {
       busy = true;
       error = '';
     });
-    final remoteAcc = await FirebaseService.verifyTicketLogin(
+    final remoteAcc = await FirebaseService.verifyHashedLoginTicket(
       role: role,
       mobile: m,
       pin: otp.text,
@@ -239,11 +240,11 @@ class _LoginPageState extends State<LoginPage> {
                         _openAdminLoginDialog();
                       }
                     },
-                    child: Container(
-                      width: 78,
-                      height: 78,
-                      decoration: BoxDecoration(color: C.chipSun, shape: BoxShape.circle, border: Border.all(color: C.line)),
-                      child: Icon(Icons.wb_sunny_rounded, color: C.sun, size: 44),
+                    child: AnimatedSolarIcon(
+                      kind: SolarIconKind.brandEmblem,
+                      dark: C.dark,
+                      active: true,
+                      size: 86,
                     ),
                   ),
                 ),

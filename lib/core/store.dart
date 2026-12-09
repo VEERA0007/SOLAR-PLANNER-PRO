@@ -8,7 +8,6 @@ import 'backend_service.dart';
 import 'media_cache.dart';
 import 'org_sync.dart';
 import 'firebase_auth_service.dart';
-import 'estimator_data.dart' hide kInverterBrands;
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -807,6 +806,72 @@ class AppState extends ChangeNotifier {
   void selectPlant(String id) {
     activePlantId = id;
     saveFleet();
+  }
+
+  /// Customer with multiple plants under one inverter account: switches active station and refreshes live data.
+  Future<bool> switchCustomerStation(StationRef st) async {
+    if (refreshing) return false;
+    final prevStations = inverterSnap?.stations ?? const <StationRef>[];
+    inverterCfg = InverterConfig(
+      authMode: inverterCfg.authMode,
+      brand: inverterCfg.brand,
+      username: inverterCfg.username,
+      apiKey: inverterCfg.apiKey,
+      stationId: st.id,
+      loggerSerial: st.loggerSerial.isNotEmpty ? st.loggerSerial : inverterCfg.loggerSerial,
+      inverterSerial: st.inverterSerial.isNotEmpty ? st.inverterSerial : inverterCfg.inverterSerial,
+      customEndpoint: inverterCfg.customEndpoint,
+    );
+    saveInverter();
+    refreshing = true;
+    notifyListeners();
+    try {
+      final pw = await CredStore.read('pw_customer');
+      final sec = await CredStore.read('sec_customer');
+      final res = await BackendService.syncInverter(
+        rawBaseUrl: prefs.backendUrl,
+        config: inverterCfg,
+        password: pw,
+        apiSecret: sec,
+      );
+      customerCheckedMs = DateTime.now().millisecondsSinceEpoch;
+      if (res.ok && res.snapshot != null) {
+        final s0 = res.snapshot!;
+        final mergedStations = s0.stations.isNotEmpty ? s0.stations : prevStations;
+        customerSyncError = '';
+        applyCustomerSnapshot(InverterSnapshot(
+          brand: s0.brand,
+          authMode: s0.authMode,
+          plantName: s0.plantName.isNotEmpty ? s0.plantName : st.name,
+          plantStatus: s0.plantStatus,
+          loggerStatus: s0.loggerStatus,
+          currentKw: s0.currentKw,
+          todayKwh: s0.todayKwh,
+          monthKwh: s0.monthKwh,
+          totalKwh: s0.totalKwh,
+          ratedKw: s0.ratedKw > 0 ? s0.ratedKw : (st.capacityKwp ?? 0),
+          gridVoltageV: s0.gridVoltageV,
+          inverterTempC: s0.inverterTempC,
+          batterySocPct: s0.batterySocPct,
+          dailyLogs: s0.dailyLogs,
+          syncedAt: s0.syncedAt,
+          note: s0.note,
+          model: s0.model,
+          serial: s0.serial,
+          specs: s0.specs,
+          stations: mergedStations,
+        ));
+        return true;
+      } else {
+        customerSyncError = res.error ?? 'Could not sync ${st.name}.';
+        return false;
+      }
+    } catch (_) {
+      return false;
+    } finally {
+      refreshing = false;
+      notifyListeners();
+    }
   }
 
   /// Logs in to each saved portal again and updates the values on screen. Needs the saved
