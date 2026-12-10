@@ -5,7 +5,7 @@ import '../core/store.dart';
 import 'appliance_history.dart';
 import 'pdf_appliance.dart';
 import 'theme.dart';
-import 'widgets.dart' show validateNumText;
+import 'widgets.dart' show plainField, validateNumText;
 
 TextStyle _mono(double size, Color color, {FontWeight w = FontWeight.w700}) =>
     TextStyle(fontFamilyFallback: kMono, fontSize: size, color: color, fontWeight: w);

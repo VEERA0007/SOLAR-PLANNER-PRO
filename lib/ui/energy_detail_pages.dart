@@ -6,7 +6,7 @@ import '../core/sun.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-String __fmtTrim(double v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+String _fmtTrim(double v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
 
 Widget _metricRow(String label, String value, {Color? valueColor, bool bold = false}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),

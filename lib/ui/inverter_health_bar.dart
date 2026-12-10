@@ -4,7 +4,6 @@ import '../core/fleet.dart';
 import '../core/store.dart';
 import 'inv_widgets.dart' show syncedAgo;
 import 'theme.dart';
-import 'widgets.dart';
 
 /// Real-time Inverter Logger Connection Health Badge (ONLINE / STALE / OFFLINE + heartbeat age).
 class LoggerConnectionHealthBadge extends StatelessWidget {

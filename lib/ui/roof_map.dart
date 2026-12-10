@@ -15,7 +15,7 @@ import 'engineering_layout_page.dart';
 import 'panel_specs_page.dart';
 import 'roof_ai_media_page.dart';
 import 'theme.dart';
-import 'widgets.dart' show plainField, toast, validateNumText;
+import 'widgets.dart' show plainField, validateNumText;
 
 /// What the roof map hands back to the Estimator.
 class RoofResult {

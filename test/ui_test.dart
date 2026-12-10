@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:solar_plant/core/accounts.dart';
 import 'package:solar_plant/core/appliance_data.dart';
@@ -350,6 +349,8 @@ void main() {
       final n = dark ? 'night' : 'day';
       expect(find.text('Solar Estimator'), findsWidgets);
       await _shot(t, 'est-form-$n');
+      await t.enterText(find.byType(TextField).first, '400');
+      await t.pump();
       await t.tap(find.text('Calculate the Solar System'));
       await t.pump(const Duration(seconds: 1));
       expect(t.takeException(), isNull);
