@@ -34,6 +34,10 @@ class Account {
   final String assignedInverterBrand;
   final String assignedInverterSerial;
   final double? assignedCapacityKw;
+  /// Empty list means all employee modules are enabled (default backwards-compatible).
+  final List<String> allowedModules;
+
+  bool hasModule(String key) => allowedModules.isEmpty || allowedModules.contains(key);
 
   const Account({
     this.id = '',
@@ -58,6 +62,7 @@ class Account {
     this.assignedInverterBrand = '',
     this.assignedInverterSerial = '',
     this.assignedCapacityKw,
+    this.allowedModules = const [],
   });
 
   Account copyWith({
@@ -83,6 +88,7 @@ class Account {
     String? assignedInverterBrand,
     String? assignedInverterSerial,
     double? assignedCapacityKw,
+    List<String>? allowedModules,
   }) =>
       Account(
         id: id ?? this.id,
@@ -107,6 +113,7 @@ class Account {
         assignedInverterBrand: assignedInverterBrand ?? this.assignedInverterBrand,
         assignedInverterSerial: assignedInverterSerial ?? this.assignedInverterSerial,
         assignedCapacityKw: assignedCapacityKw ?? this.assignedCapacityKw,
+        allowedModules: allowedModules ?? this.allowedModules,
       );
 
   Map<String, dynamic> toJson() => {
@@ -133,6 +140,7 @@ class Account {
         'assignedInverterBrand': assignedInverterBrand,
         'assignedInverterSerial': assignedInverterSerial,
         if (assignedCapacityKw != null) 'assignedCapacityKw': assignedCapacityKw,
+        if (allowedModules.isNotEmpty) 'allowedModules': allowedModules,
       };
 
   factory Account.fromJson(Map<String, dynamic> j) {
@@ -165,9 +173,23 @@ class Account {
       assignedInverterBrand: (j['assignedInverterBrand'] ?? '').toString(),
       assignedInverterSerial: (j['assignedInverterSerial'] ?? '').toString(),
       assignedCapacityKw: (j['assignedCapacityKw'] as num?)?.toDouble(),
+      allowedModules: (j['allowedModules'] is List)
+          ? [for (final m in (j['allowedModules'] as List)) m.toString()]
+          : const [],
     );
   }
 }
+
+/// Configurable Employee work module keys managed in Admin Portal.
+const List<(String key, String label)> kEmployeeModules = [
+  ('attendance', 'Attendance & Leaves'),
+  ('leads', 'Customer Leads'),
+  ('quick_estimate', 'Quick Estimator'),
+  ('quotation', 'Quotations (PDF / Word)'),
+  ('inverters', 'Inverter Fleet'),
+  ('estimator', 'Full Solar Estimator'),
+  ('service', 'O&M Service Tools'),
+];
 
 /// Built-in Super Admin account (unlocked via 5-tap logo or Admin Portal button).
 const Account kDefaultAdminAccount = Account(

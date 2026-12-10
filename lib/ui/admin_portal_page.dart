@@ -1,6 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-
+import 'package:share_plus/share_plus.dart';
 import '../core/accounts.dart';
 import '../core/backend_service.dart';
 import '../core/org_sync.dart';
@@ -120,78 +121,108 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     final passCtrl = TextEditingController();
     final custMobCtrl = TextEditingController();
     final addrCtrl = TextEditingController();
-    final cityCtrl = TextEditingController(text: 'Hyderabad');
-    final capCtrl = TextEditingController(text: '5');
+    final cityCtrl = TextEditingController(text: s.site.city);
+    final capCtrl = TextEditingController();
     String brand = 'soliscloud';
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Add Inverter to Server Excel', style: TextStyle(fontWeight: FontWeight.w800)),
-          content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(controller: nameCtrl, decoration: plainField().copyWith(labelText: 'Plant Name *')),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: brand,
-                    decoration: plainField().copyWith(labelText: 'Inverter Brand'),
-                    items: [for (final b in kInverterBrands) DropdownMenuItem(value: b.$1, child: Text(b.$2))],
-                    onChanged: (v) => setDlg(() => brand = v ?? brand),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(controller: userCtrl, decoration: plainField().copyWith(labelText: 'Portal Email / Username')),
-                  const SizedBox(height: 8),
-                  TextField(controller: passCtrl, obscureText: true, decoration: plainField().copyWith(labelText: 'Portal Password (encrypted on server)')),
-                  const SizedBox(height: 8),
-                  TextField(controller: custMobCtrl, keyboardType: TextInputType.phone, decoration: plainField().copyWith(labelText: 'Linked Customer 10-Digit Mobile')),
-                  const SizedBox(height: 8),
-                  TextField(controller: addrCtrl, decoration: plainField().copyWith(labelText: 'Plant Site Address')),
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    Expanded(child: TextField(controller: cityCtrl, decoration: plainField().copyWith(labelText: 'City'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: TextField(controller: capCtrl, keyboardType: TextInputType.number, decoration: plainField().copyWith(labelText: 'Capacity kWp'))),
-                  ]),
-                ],
+    String formErr = '';
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) {
+            final capErr = validateNumText(capCtrl.text, min: 0.1, max: 50000, allowZero: false, required: true);
+            return Scaffold(
+              backgroundColor: C.bg,
+              appBar: AppBar(
+                backgroundColor: C.card,
+                surfaceTintColor: Colors.transparent,
+                title: const Text('Add Inverter to Server Excel', style: TextStyle(fontWeight: FontWeight.w800)),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                final r = await BackendService.saveAdminServerInverter(
-                  rawBaseUrl: serverUrl,
-                  adminToken: _serverAdminToken,
-                  payload: {
-                    'plantName': nameCtrl.text.trim(),
-                    'brand': brand,
-                    'authMode': 'website',
-                    'portalUsername': userCtrl.text.trim(),
-                    'portalPassword': passCtrl.text.trim(),
-                    'customerMobile': custMobCtrl.text.replaceAll(RegExp(r'\D'), ''),
-                    'locationAddress': addrCtrl.text.trim(),
-                    'city': cityCtrl.text.trim(),
-                    'installedCapacityKwp': double.tryParse(capCtrl.text.trim()) ?? 5.0,
-                    'active': true,
-                  },
-                );
-                if (!ctx.mounted) return;
-                if (r.ok) {
-                  Navigator.pop(ctx, true);
-                } else {
-                  toast(ctx, r.error);
-                }
-              },
-              child: const Text('Save to inverters.xlsx'),
-            ),
-          ],
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+                      children: [
+                        TextField(controller: nameCtrl, decoration: plainField().copyWith(labelText: 'Plant Name *')),
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<String>(
+                          initialValue: brand,
+                          decoration: plainField().copyWith(labelText: 'Inverter Brand'),
+                          items: [for (final b in kInverterBrands) DropdownMenuItem(value: b.$1, child: Text(b.$2))],
+                          onChanged: (v) => setDlg(() => brand = v ?? brand),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(controller: userCtrl, decoration: plainField().copyWith(labelText: 'Portal Email / Username')),
+                        const SizedBox(height: 10),
+                        TextField(controller: passCtrl, obscureText: true, decoration: plainField().copyWith(labelText: 'Portal Password (encrypted on server)')),
+                        const SizedBox(height: 10),
+                        TextField(controller: custMobCtrl, keyboardType: TextInputType.phone, decoration: plainField().copyWith(labelText: 'Linked Customer 10-Digit Mobile')),
+                        const SizedBox(height: 10),
+                        TextField(controller: addrCtrl, decoration: plainField().copyWith(labelText: 'Plant Site Address')),
+                        const SizedBox(height: 10),
+                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Expanded(child: TextField(controller: cityCtrl, decoration: plainField().copyWith(labelText: 'City'))),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: capCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              onChanged: (_) => setDlg(() {}),
+                              decoration: plainField(error: capErr).copyWith(labelText: 'Capacity (kWp) *', hintText: 'e.g. 5'),
+                            ),
+                          ),
+                        ]),
+                        if (formErr.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(formErr, style: TextStyle(color: C.red, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                          ),
+                        const SizedBox(height: 18),
+                        FilledButton.icon(
+                          onPressed: () async {
+                            if (nameCtrl.text.trim().isEmpty) {
+                              setDlg(() => formErr = 'Enter a plant name.');
+                              return;
+                            }
+                            if (capErr != null) {
+                              setDlg(() => formErr = 'Capacity (kWp): $capErr');
+                              return;
+                            }
+                            final r = await BackendService.saveAdminServerInverter(
+                              rawBaseUrl: serverUrl,
+                              adminToken: _serverAdminToken,
+                              payload: {
+                                'plantName': nameCtrl.text.trim(),
+                                'brand': brand,
+                                'authMode': 'website',
+                                'portalUsername': userCtrl.text.trim(),
+                                'portalPassword': passCtrl.text.trim(),
+                                'customerMobile': custMobCtrl.text.replaceAll(RegExp(r'\D'), ''),
+                                'locationAddress': addrCtrl.text.trim(),
+                                'city': cityCtrl.text.trim(),
+                                'installedCapacityKwp': double.parse(capCtrl.text.trim()),
+                                'active': true,
+                              },
+                            );
+                            if (!ctx.mounted) return;
+                            if (r.ok) {
+                              Navigator.pop(ctx, true);
+                            } else {
+                              setDlg(() => formErr = r.error);
+                            }
+                          },
+                          icon: const Icon(Icons.save_outlined),
+                          label: const Text('Save to inverters.xlsx', style: TextStyle(fontWeight: FontWeight.w800)),
+                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: C.orange, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -210,9 +241,66 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   Future<void> _syncServer() async {
     setState(() => _syncing = true);
     final res = await s.syncDirectoryWithServer();
+    await s.syncOrganizationData(force: true);
     if (!mounted) return;
     setState(() => _syncing = false);
     toast(context, res.message);
+  }
+
+  String _csvEsc(String v) => '"${v.replaceAll('"', '""')}"';
+
+  Future<void> _exportDirectoryCsv(UserRole role) async {
+    final list = role == UserRole.customer ? s.directory.customers : s.directory.employees;
+    final sb = StringBuffer();
+    if (role == UserRole.customer) {
+      sb.writeln('Name,Mobile,Email,USC,PlantName,InverterBrand,InverterSerial,CapacityKW,Address,Active');
+      for (final a in list) {
+        sb.writeln([
+          a.name, a.mobile, a.email, a.usc, a.assignedPlantName, a.assignedInverterBrand,
+          a.assignedInverterSerial, a.assignedCapacityKw?.toString() ?? '', a.address, a.active ? 'Yes' : 'No',
+        ].map(_csvEsc).join(','));
+      }
+    } else {
+      sb.writeln('Name,Mobile,Email,EmployeeId,Designation,Department,Branch,CanSetOffice,AllowedModules,Active');
+      for (final a in list) {
+        sb.writeln([
+          a.name, a.mobile, a.email, a.employeeId, a.designation, a.department, a.branch,
+          a.canSetOffice ? 'Yes' : 'No', a.allowedModules.isEmpty ? 'ALL' : a.allowedModules.join('|'), a.active ? 'Yes' : 'No',
+        ].map(_csvEsc).join(','));
+      }
+    }
+    final fname = role == UserRole.customer ? 'solar_customers.csv' : 'solar_employees.csv';
+    await Share.shareXFiles(
+      [XFile.fromData(utf8.encode(sb.toString()), mimeType: 'text/csv', name: fname)],
+      fileNameOverrides: [fname],
+    );
+  }
+
+  Future<void> _exportBackupJson() async {
+    final payload = {
+      'exportedAt': DateTime.now().toIso8601String(),
+      'customers': [for (final c in s.directory.customers) c.toJson()],
+      'employees': [for (final e in s.directory.employees) e.toJson()],
+    };
+    final raw = const JsonEncoder.withIndent('  ').convert(payload);
+    await Share.shareXFiles(
+      [XFile.fromData(utf8.encode(raw), mimeType: 'application/json', name: 'solar_directory_backup.json')],
+      fileNameOverrides: const ['solar_directory_backup.json'],
+    );
+  }
+
+  void _openStorageDiagnostics() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _StorageSyncDiagnosticsPage(
+          state: s,
+          onForceSync: _syncServer,
+          onExportCustomersCsv: () => _exportDirectoryCsv(UserRole.customer),
+          onExportEmployeesCsv: () => _exportDirectoryCsv(UserRole.employee),
+          onExportBackupJson: _exportBackupJson,
+        ),
+      ),
+    );
   }
 
   Future<void> _openEditor({Account? existing}) async {
@@ -238,23 +326,36 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
         : 'Site Engineer / O&M Technician';
     bool canSetOffice = existing?.canSetOffice ?? false;
     bool active = existing?.active ?? true;
+    final selectedModules = Set<String>.from(
+      (existing?.allowedModules.isNotEmpty ?? false)
+          ? existing!.allowedModules
+          : [for (final m in kEmployeeModules) m.$1],
+    );
     String formErr = '';
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(
-            '${isEdit ? 'Edit' : 'Add'} ${role == UserRole.customer ? 'Customer' : 'Employee'}',
-            style: const TextStyle(fontWeight: FontWeight.w800),
-          ),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) {
+            final capErr = role == UserRole.customer
+                ? validateNumText(capCtrl.text, min: 0.1, max: 50000, allowZero: false)
+                : null;
+            return Scaffold(
+              backgroundColor: C.bg,
+              appBar: AppBar(
+                backgroundColor: C.card,
+                surfaceTintColor: Colors.transparent,
+                title: Text(
+                  '${isEdit ? 'Edit' : 'Add'} ${role == UserRole.customer ? 'Customer' : 'Employee'}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+                      children: [
                   TextField(
                     controller: nameCtrl,
                     decoration: plainField().copyWith(labelText: 'Full Name'),
@@ -324,7 +425,8 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                         child: TextField(
                           controller: capCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: plainField().copyWith(labelText: 'Capacity (kW)'),
+                          onChanged: (_) => setDlg(() {}),
+                          decoration: plainField(error: capErr).copyWith(labelText: 'Capacity (kW)', hintText: 'e.g. 5'),
                         ),
                       ),
                     ]),
@@ -369,6 +471,27 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                       value: canSetOffice,
                       onChanged: (v) => setDlg(() => canSetOffice = v),
                     ),
+                    const SizedBox(height: 8),
+                    Text('Employee Module Access Permissions', style: TextStyle(fontWeight: FontWeight.w800, color: C.sky, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final mod in kEmployeeModules)
+                          FilterChip(
+                            label: Text(mod.$2, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            selected: selectedModules.contains(mod.$1),
+                            onSelected: (on) => setDlg(() {
+                              if (on) {
+                                selectedModules.add(mod.$1);
+                              } else if (selectedModules.length > 1) {
+                                selectedModules.remove(mod.$1);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
                   ],
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -381,53 +504,76 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(formErr, style: TextStyle(color: C.red, fontSize: 12.5, fontWeight: FontWeight.w700)),
                     ),
-                ],
+                  const SizedBox(height: 16),
+                  Row(children: [
+                    Expanded(
+                      flex: 4,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 6,
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          final mob = normalizeMobile(mobileCtrl.text);
+                          final pin = onlyDigits(otpCtrl.text);
+                          if (mob.length != 10) {
+                            setDlg(() => formErr = 'Enter a valid 10-digit mobile number.');
+                            return;
+                          }
+                          if (pin.length < 4) {
+                            setDlg(() => formErr = 'Enter a 4 to 6 digit login PIN / OTP.');
+                            return;
+                          }
+                          if (capErr != null) {
+                            setDlg(() => formErr = 'Assigned Capacity (kW): $capErr');
+                            return;
+                          }
+                          final allSelected = selectedModules.length >= kEmployeeModules.length;
+                          final acc = Account(
+                            id: existing?.id ?? '${role.name}_$mob',
+                            role: role,
+                            mobile: mob,
+                            otp: pin,
+                            active: active,
+                            name: nameCtrl.text.trim().isEmpty
+                                ? (role == UserRole.customer ? 'Customer $mob' : 'Employee $mob')
+                                : nameCtrl.text.trim(),
+                            email: emailCtrl.text.trim(),
+                            usc: uscCtrl.text.trim().toUpperCase(),
+                            address: addrCtrl.text.trim(),
+                            assignedPlantName: plantNameCtrl.text.trim(),
+                            assignedInverterBrand: invBrandCtrl.text.trim(),
+                            assignedInverterSerial: invSnCtrl.text.trim(),
+                            assignedCapacityKw: capCtrl.text.trim().isEmpty ? null : double.parse(capCtrl.text.trim()),
+                            designation: role == UserRole.employee ? designation : '',
+                            employeeId: empIdCtrl.text.trim(),
+                            department: deptCtrl.text.trim(),
+                            branch: branchCtrl.text.trim(),
+                            canSetOffice: canSetOffice,
+                            allowedModules: role == UserRole.employee && !allSelected ? selectedModules.toList() : const [],
+                          );
+                          await s.saveDirectoryAccount(acc);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) toast(context, '${acc.name} saved');
+                        },
+                        icon: const Icon(Icons.save_outlined),
+                        label: Text(isEdit ? 'Save Changes' : 'Create Account', style: const TextStyle(fontWeight: FontWeight.w800)),
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), backgroundColor: C.orange, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+                      ),
+                    ),
+                  ]),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: () async {
-                final mob = normalizeMobile(mobileCtrl.text);
-                final pin = onlyDigits(otpCtrl.text);
-                if (mob.length != 10) {
-                  setDlg(() => formErr = 'Enter a valid 10-digit mobile number.');
-                  return;
-                }
-                if (pin.length < 4) {
-                  setDlg(() => formErr = 'Enter a 4 to 6 digit login PIN / OTP.');
-                  return;
-                }
-                final acc = Account(
-                  id: existing?.id ?? '${role.name}_$mob',
-                  role: role,
-                  mobile: mob,
-                  otp: pin,
-                  active: active,
-                  name: nameCtrl.text.trim().isEmpty
-                      ? (role == UserRole.customer ? 'Customer $mob' : 'Employee $mob')
-                      : nameCtrl.text.trim(),
-                  email: emailCtrl.text.trim(),
-                  usc: uscCtrl.text.trim().toUpperCase(),
-                  address: addrCtrl.text.trim(),
-                  assignedPlantName: plantNameCtrl.text.trim(),
-                  assignedInverterBrand: invBrandCtrl.text.trim(),
-                  assignedInverterSerial: invSnCtrl.text.trim(),
-                  assignedCapacityKw: double.tryParse(capCtrl.text.trim()),
-                  designation: role == UserRole.employee ? designation : '',
-                  employeeId: empIdCtrl.text.trim(),
-                  department: deptCtrl.text.trim(),
-                  branch: branchCtrl.text.trim(),
-                  canSetOffice: canSetOffice,
-                );
-                await s.saveDirectoryAccount(acc);
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) toast(context, '${acc.name} saved');
-              },
-              child: Text(isEdit ? 'Save Changes' : 'Create Account'),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -452,12 +598,22 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
               Text('Admin Portal', style: TextStyle(fontWeight: FontWeight.w800)),
             ]),
             actions: [
+              IconButton(
+                tooltip: 'Storage & Sync Diagnostics',
+                onPressed: _openStorageDiagnostics,
+                icon: Icon(Icons.storage_outlined, color: C.sky),
+              ),
+              IconButton(
+                tooltip: 'Export Current Tab CSV',
+                onPressed: () => _exportDirectoryCsv(_tab),
+                icon: Icon(Icons.download_outlined, color: C.green),
+              ),
               TextButton.icon(
                 onPressed: _syncing ? null : _syncServer,
                 icon: _syncing
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.cloud_sync_outlined, size: 18),
-                label: const Text('Sync Server'),
+                label: const Text('Sync'),
               ),
               const SizedBox(width: 6),
               OutlinedButton.icon(
@@ -505,7 +661,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                         ),
                       ]),
                       const SizedBox(height: 6),
-                      if (_serverAdminToken.isEmpty)
+                      if (_serverAdminToken.isEmpty) ...[
                         Row(children: [
                           Expanded(
                             child: Text(
@@ -519,8 +675,21 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white),
                             child: Text(_excelBusy ? 'Connecting...' : 'Unlock Excel'),
                           ),
-                        ])
-                      else ...[
+                        ]),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          OutlinedButton.icon(
+                            onPressed: _openStorageDiagnostics,
+                            icon: const Icon(Icons.storage_outlined, size: 16),
+                            label: const Text('Storage & Sync Diagnostics'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _exportDirectoryCsv(_tab),
+                            icon: const Icon(Icons.table_view_outlined, size: 16),
+                            label: Text(_tab == UserRole.customer ? 'Export Customers CSV' : 'Export Employees CSV'),
+                          ),
+                        ]),
+                      ] else ...[
                         Text(
                           'Server folder: ${(_excelSummary?['activeDataDir'] as String?) ?? './data'} · '
                           'Inverters: ${((_excelSummary?['inverters'] as List?)?.length ?? 0)}',
@@ -538,6 +707,11 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                             onPressed: _excelBusy ? null : _reloadServerExcelFromDisk,
                             icon: const Icon(Icons.refresh, size: 17),
                             label: const Text('Reload Edited Excel Files'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _openStorageDiagnostics,
+                            icon: const Icon(Icons.storage_outlined, size: 17),
+                            label: const Text('Storage & Sync Diagnostics'),
                           ),
                         ]),
                       ],
@@ -703,4 +877,144 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
           Text(text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
         ]),
       );
+}
+
+
+/// Full-screen Storage & Cloud/Local Sync Diagnostics Panel for Administrators.
+class _StorageSyncDiagnosticsPage extends StatefulWidget {
+  final AppState state;
+  final Future<void> Function() onForceSync;
+  final Future<void> Function() onExportCustomersCsv;
+  final Future<void> Function() onExportEmployeesCsv;
+  final Future<void> Function() onExportBackupJson;
+
+  const _StorageSyncDiagnosticsPage({
+    required this.state,
+    required this.onForceSync,
+    required this.onExportCustomersCsv,
+    required this.onExportEmployeesCsv,
+    required this.onExportBackupJson,
+  });
+
+  @override
+  State<_StorageSyncDiagnosticsPage> createState() => _StorageSyncDiagnosticsPageState();
+}
+
+class _StorageSyncDiagnosticsPageState extends State<_StorageSyncDiagnosticsPage> {
+  bool probing = false;
+  String probeResult = '';
+
+  Future<void> _probeServer() async {
+    setState(() {
+      probing = true;
+      probeResult = 'Probing standalone server...';
+    });
+    final url = await OrgSyncService.resolveReachableServerUrl(widget.state.prefs.backendUrl, forceProbe: true);
+    if (!mounted) return;
+    setState(() {
+      probing = false;
+      probeResult = url.isEmpty
+          ? 'No reachable standalone server found. Running in Local + Firebase Cloud mode.'
+          : 'Connected & healthy: $url';
+    });
+  }
+
+  Widget _row(String k, String v, {Color? color}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 150, child: Text(k, style: TextStyle(color: C.mute, fontWeight: FontWeight.w600, fontSize: 13))),
+          Expanded(child: Text(v, style: TextStyle(color: color ?? C.text, fontWeight: FontWeight.w800, fontSize: 13))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.state;
+    final lastSyncStr = s.lastOrgSync == null
+        ? 'Not synced yet'
+        : '${s.lastOrgSync!.hour.toString().padLeft(2, '0')}:${s.lastOrgSync!.minute.toString().padLeft(2, '0')}:${s.lastOrgSync!.second.toString().padLeft(2, '0')}';
+
+    return Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(
+        backgroundColor: C.card,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Storage & Sync Diagnostics', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListenableBuilder(
+              listenable: s,
+              builder: (context, _) => ListView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                children: [
+                  SectionCard(
+                    icon: Icons.cloud_done_outlined,
+                    iconColor: s.isFirebaseCloudVerified ? C.green : C.amber,
+                    title: 'Firebase Cloud & Standalone Server Health',
+                    tag: Tag(s.isFirebaseCloudVerified ? 'CLOUD VERIFIED' : 'LOCAL CACHE', s.isFirebaseCloudVerified ? C.green : C.amber),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      _row('Firebase Auth', s.isFirebaseSignedIn ? s.firebaseUserLabel : 'Not signed in', color: s.isFirebaseSignedIn ? C.green : C.amber),
+                      _row('Firestore Write Ready', s.isFirebaseCloudVerified ? 'Verified' : 'Sign in required', color: s.isFirebaseCloudVerified ? C.green : C.mute),
+                      _row('Configured Server URL', s.prefs.backendUrl.isEmpty ? 'Auto-detect LAN / default' : s.prefs.backendUrl),
+                      _row('Active Sync Server', s.effectiveSyncServerUrl.isEmpty ? 'Offline / Local-first' : s.effectiveSyncServerUrl, color: s.effectiveSyncServerUrl.isNotEmpty ? C.sky : C.mute),
+                      _row('Last Org Sync', lastSyncStr),
+                      _row('Directory Records', '${s.directory.customers.length} Customers · ${s.directory.employees.length} Employees'),
+                      _row('Connected Inverters', '${s.fleet.length} plant(s)'),
+                      if (probeResult.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(probeResult, style: TextStyle(color: C.sky, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                      ],
+                      const SizedBox(height: 12),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        FilledButton.icon(
+                          onPressed: () async {
+                            await widget.onForceSync();
+                            if (mounted) setState(() {});
+                          },
+                          icon: const Icon(Icons.sync, size: 18),
+                          label: const Text('Force Cloud + Server Sync'),
+                          style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: probing ? null : _probeServer,
+                          icon: probing ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.network_check, size: 18),
+                          label: const Text('Test Server Connection'),
+                        ),
+                      ]),
+                    ]),
+                  ),
+                  SectionCard(
+                    icon: Icons.file_download_outlined,
+                    iconColor: C.green,
+                    title: 'Directory CSV & Full JSON Exports',
+                    child: Wrap(spacing: 10, runSpacing: 10, children: [
+                      OutlinedButton.icon(
+                        onPressed: widget.onExportCustomersCsv,
+                        icon: const Icon(Icons.table_view_outlined, size: 18),
+                        label: Text('Export Customers CSV (${s.directory.customers.length})'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: widget.onExportEmployeesCsv,
+                        icon: const Icon(Icons.badge_outlined, size: 18),
+                        label: Text('Export Employees CSV (${s.directory.employees.length})'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: widget.onExportBackupJson,
+                        icon: const Icon(Icons.backup_outlined, size: 18),
+                        label: const Text('Export Full Backup JSON'),
+                        style: FilledButton.styleFrom(backgroundColor: C.blue, foregroundColor: Colors.white),
+                      ),
+                    ]),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -6798,6 +6798,114 @@ async function startServer() {
     });
   });
 
+  // Cached GitHub Releases watcher so all connected Web/Mobile/Desktop clients
+  // receive instant notifications when a new build completes without hitting GitHub rate limits.
+  const latestReleaseCache = new Map<string, { expiresAt: number; payload: Record<string, unknown> }>();
+  const ALLOWED_UPDATE_REPOS = new Set<string>([
+    'VEERA0007/SOLAR-PLANNER',
+    'VEERA0007/SOLAR-PLANNER-PRO',
+  ]);
+  app.get('/api/app/latest-release', async (req, res) => {
+    const rawRepo = typeof req.query.repo === 'string' ? req.query.repo.trim() : 'VEERA0007/SOLAR-PLANNER-PRO';
+    const repo = ALLOWED_UPDATE_REPOS.has(rawRepo) ? rawRepo : 'VEERA0007/SOLAR-PLANNER-PRO';
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const now = Date.now();
+    const cached = latestReleaseCache.get(repo);
+    if (!force && cached && cached.expiresAt > now) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(cached.payload);
+      return;
+    }
+
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'Solar-Planner-Update-Watcher/1.0',
+      };
+      const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+      if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const ghRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+        headers,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (!ghRes.ok) {
+        if (cached) {
+          res.setHeader('Cache-Control', 'no-store');
+          res.json(cached.payload);
+          return;
+        }
+        res.status(ghRes.status === 404 ? 404 : 502).json({
+          ok: false,
+          repo,
+          error: `GitHub release lookup returned HTTP ${ghRes.status}`,
+        });
+        return;
+      }
+
+      const data = (await ghRes.json()) as {
+        tag_name?: string;
+        name?: string;
+        body?: string;
+        published_at?: string;
+        html_url?: string;
+        assets?: Array<{
+          name?: string;
+          size?: number;
+          updated_at?: string;
+          browser_download_url?: string;
+        }>;
+      };
+
+      const tagName = (data.tag_name || '').trim();
+      const versionMatch = `${tagName} ${data.name || ''}`.match(/(\d+\.\d+\.\d+)/);
+      const version = versionMatch ? versionMatch[1] : tagName.replace(/^v/i, '') || '1.0.0';
+      const buildFromNotes = (data.body || '').match(/Build\s*#?(\d+)/i);
+      const buildFromTag = tagName.match(/build[-_]?(\d+)$/i) || (data.name || '').match(/build\s*#?(\d+)/i);
+      const buildNumber = Number(buildFromNotes?.[1] || buildFromTag?.[1] || 0) || 0;
+
+      const payload: Record<string, unknown> = {
+        ok: true,
+        repo,
+        tagName,
+        name: data.name || tagName,
+        version,
+        buildNumber,
+        publishedAtIso: data.published_at || new Date().toISOString(),
+        releasePageUrl: data.html_url || `https://github.com/${repo}/releases/latest`,
+        body: data.body || '',
+        assets: Array.isArray(data.assets)
+          ? data.assets.map((a) => ({
+              name: a.name || '',
+              size: a.size || 0,
+              updated_at: a.updated_at || '',
+              browser_download_url: a.browser_download_url || '',
+            }))
+          : [],
+        checkedAtIso: new Date().toISOString(),
+      };
+
+      latestReleaseCache.set(repo, { expiresAt: now + 60_000, payload });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(payload);
+    } catch (err) {
+      if (cached) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(cached.payload);
+        return;
+      }
+      res.status(502).json({
+        ok: false,
+        repo,
+        error: err instanceof Error ? err.message : 'Unable to query GitHub Releases',
+      });
+    }
+  });
+
   app.get('/api/tariff/realtime', handleRealtimeTariffLookup);
   app.get('/api/map-tile', handleMapTileProxy);
   app.get('/api/map/imagery-metadata', handleMapImageryMetadata);

@@ -33,24 +33,54 @@ class UpdateResult {
   const UpdateResult(this.update, this.message, this.currentVersion, {this.currentLabel = ''});
 }
 
-Future<UpdateResult> checkForUpdate() async {
+Future<UpdateResult> checkForUpdate({String? serverBaseUrl}) async {
   String current = '', label = '';
   try {
     final info = await PackageInfo.fromPlatform();
     current = '${info.version} (build ${info.buildNumber})';
     label = 'v${info.version} · ${info.buildNumber}';
     final myBuild = int.tryParse(info.buildNumber) ?? 0;
-    final r = await http
-        .get(Uri.parse('https://api.github.com/repos/$kUpdateRepo/releases/latest'),
-            headers: {'Accept': 'application/vnd.github+json'})
-        .timeout(const Duration(seconds: 10));
-    if (r.statusCode == 404 || r.statusCode == 403) {
-      return UpdateResult(null, 'Update check unavailable (the release page is private).', current, currentLabel: label);
+
+    Map<String, dynamic>? j;
+    final cleanServer = (serverBaseUrl ?? '').trim().replaceAll(RegExp(r'/+$'), '');
+    if (cleanServer.isNotEmpty) {
+      try {
+        final sr = await http
+            .get(Uri.parse('$cleanServer/api/app/latest-release?repo=${Uri.encodeQueryComponent(kUpdateRepo)}'))
+            .timeout(const Duration(seconds: 6));
+        if (sr.statusCode == 200) {
+          final parsed = jsonDecode(sr.body) as Map<String, dynamic>;
+          if (parsed['ok'] == true) {
+            j = {
+              'tag_name': parsed['tagName'] ?? '',
+              'name': parsed['name'] ?? parsed['tagName'] ?? '',
+              'html_url': parsed['releasePageUrl'] ?? 'https://github.com/$kUpdateRepo/releases',
+              'buildNumber': parsed['buildNumber'] ?? 0,
+              'assets': parsed['assets'] ?? const [],
+            };
+          }
+        }
+      } catch (_) {}
     }
-    if (r.statusCode != 200) return UpdateResult(null, 'Update check failed (${r.statusCode}).', current, currentLabel: label);
-    final j = jsonDecode(r.body) as Map<String, dynamic>;
+
+    if (j == null) {
+      final r = await http
+          .get(
+              Uri.parse('https://api.github.com/repos/$kUpdateRepo/releases/latest?_=${DateTime.now().millisecondsSinceEpoch}'),
+              headers: {'Accept': 'application/vnd.github+json', 'Cache-Control': 'no-cache'})
+          .timeout(const Duration(seconds: 10));
+      if (r.statusCode == 404 || r.statusCode == 403) {
+        return UpdateResult(null, 'Update check unavailable (the release page is private).', current, currentLabel: label);
+      }
+      if (r.statusCode != 200) return UpdateResult(null, 'Update check failed (${r.statusCode}).', current, currentLabel: label);
+      j = jsonDecode(r.body) as Map<String, dynamic>;
+    }
+
     final tag = (j['tag_name'] as String?) ?? '';
-    final build = int.tryParse(RegExp(r'(\d+)$').firstMatch(tag)?.group(1) ?? '') ?? 0;
+    final explicitBuild = (j['buildNumber'] as num?)?.toInt() ?? 0;
+    final build = explicitBuild > 0
+        ? explicitBuild
+        : (int.tryParse(RegExp(r'(\d+)$').firstMatch(tag)?.group(1) ?? '') ?? 0);
     final name = (j['name'] as String?) ?? tag;
     final page = (j['html_url'] as String?) ?? 'https://github.com/$kUpdateRepo/releases';
     if (build <= myBuild) return UpdateResult(null, 'You are on the latest version.', current, currentLabel: label);

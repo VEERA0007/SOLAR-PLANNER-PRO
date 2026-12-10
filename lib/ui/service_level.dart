@@ -80,7 +80,7 @@ class _LevelTabState extends State<LevelTab> {
     _maybeBeep();
     final good = onTarget;
     final col = good ? C.green : (off < 3 ? C.amber : C.sky);
-    return ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+    return ListView(padding: EdgeInsets.fromLTRB(14, 4, 14, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom), children: [
       Panel(
         padding: const EdgeInsets.all(14),
         child: Row(children: [

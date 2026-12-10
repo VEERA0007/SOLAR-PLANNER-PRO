@@ -24,7 +24,7 @@ class _TiltTabState extends State<TiltTab> {
     final pos = solarPosition(now, lat, lon);
     final north = lat >= 0;
     final info = dayInfo(now, lat, lon);
-    return ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+    return ListView(padding: EdgeInsets.fromLTRB(14, 4, 14, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom), children: [
       ServiceTabs(
         items: const [(null, 'Day Curve'), (null, 'Seasonal Tilt'), (null, 'Trackers (1X/2X)')],
         index: sub,

@@ -4,14 +4,20 @@ import '../core/store.dart';
 import 'theme.dart';
 
 Future<void> showLocationSheet(BuildContext context, AppState s) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: C.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: _LocationBody(state: s),
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => Scaffold(
+        backgroundColor: C.bg,
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          title: const Text('Change Location', style: TextStyle(fontWeight: FontWeight.w800)),
+        ),
+        body: _LocationBody(state: s),
+      ),
     ),
   );
 }
@@ -79,9 +85,14 @@ class _LocationBodyState extends State<_LocationBody> {
   Widget build(BuildContext context) {
     final t = widget.state.t;
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      top: false,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Icon(Icons.location_on, color: C.orange),
             const SizedBox(width: 8),
@@ -106,8 +117,8 @@ class _LocationBodyState extends State<_LocationBody> {
           ),
           if (busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           if (msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(msg, style: TextStyle(color: C.mute))),
-          Flexible(
-            child: ListView(shrinkWrap: true, children: [
+          Expanded(
+            child: ListView(children: [
               for (final h in hits)
                 ListTile(
                   leading: Icon(Icons.place_outlined, color: C.blue),
@@ -118,6 +129,8 @@ class _LocationBodyState extends State<_LocationBody> {
             ]),
           ),
         ]),
+          ),
+        ),
       ),
     );
   }

@@ -49,7 +49,7 @@ class _SpaceTabState extends State<SpaceTab> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+    return ListView(padding: EdgeInsets.fromLTRB(14, 4, 14, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom), children: [
       ServiceTabs(
         items: const [(Icons.sensors, 'Radio Flux'), (Icons.monitor_heart_outlined, 'Kp-Index'), (Icons.auto_awesome_outlined, 'Sun Report')],
         index: sub,

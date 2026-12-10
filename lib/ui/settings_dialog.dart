@@ -13,7 +13,12 @@ import 'theme.dart';
 import 'widgets.dart';
 
 Future<void> showSettingsDialog(BuildContext context, AppState s) =>
-    showDialog<void>(context: context, builder: (_) => _SettingsDialog(state: s));
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _SettingsDialog(state: s),
+      ),
+    );
 
 class _SettingsDialog extends StatefulWidget {
   final AppState state;
@@ -643,48 +648,67 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
 
   @override
   Widget build(BuildContext context) {
-    final h = MediaQuery.of(context).size.height;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 560, maxHeight: h * .9),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
+    return Scaffold(
+      backgroundColor: C.bg,
+      body: SafeArea(
+        child: Column(children: [
+          Container(
+            color: C.card,
+            padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
             child: Row(children: [
+              IconButton(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Back',
+              ),
+              const SizedBox(width: 4),
               Container(
-                width: 46,
-                height: 46,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(color: C.chipBlue, shape: BoxShape.circle),
                 child: Icon(Icons.settings_outlined, color: C.sky),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t('app_settings'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                  Text(t('settings_sub'), style: TextStyle(color: C.mute, fontSize: 13)),
+                  Text(t('app_settings'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  Text(t('settings_sub'), style: TextStyle(color: C.mute, fontSize: 12.5)),
                 ]),
               ),
               Material(
                 color: C.chip,
                 shape: const CircleBorder(),
-                child: InkWell(customBorder: const CircleBorder(), onTap: () => Navigator.pop(context), child: const SizedBox(width: 42, height: 42, child: Icon(Icons.close, size: 20))),
+                child: InkWell(customBorder: const CircleBorder(), onTap: () => Navigator.pop(context), child: const SizedBox(width: 40, height: 40, child: Icon(Icons.close, size: 20))),
               ),
             ]),
           ),
           Divider(color: C.line, height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: PillTabs(controller: tabs, labels: [t('tab_display'), t('tab_tariffs'), t('tab_alerts')]),
-          ),
-          Flexible(
-            child: SizedBox(
-              height: h * .56,
-              child: TabBarView(controller: tabs, children: [_display(), _tariffs(), _alerts()]),
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+                    child: PillTabs(controller: tabs, labels: [t('tab_display'), t('tab_tariffs'), t('tab_alerts')]),
+                  ),
+                  Expanded(
+                    child: TabBarView(controller: tabs, children: [_display(), _tariffs(), _alerts()]),
+                  ),
+                ]),
+              ),
             ),
           ),
-          DialogFooter(cancel: t('cancel'), save: t('save_settings'), onCancel: () => Navigator.pop(context), onSave: _save),
+          Container(
+            color: C.card,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: DialogFooter(cancel: t('cancel'), save: t('save_settings'), onCancel: () => Navigator.pop(context), onSave: _save),
+              ),
+            ),
+          ),
         ]),
       ),
     );

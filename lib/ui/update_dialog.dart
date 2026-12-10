@@ -16,10 +16,11 @@ Future<void> showUpdateDialog(
   UpdateInstaller? installer,
   bool? canDownload,
 }) =>
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => UpdateDialog(info: u, currentLabel: currentLabel, downloader: downloader ?? downloadUpdate, installer: installer ?? installUpdate, canDownload: canDownload ?? (canDownloadUpdate && u.downloadUrl != null)),
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => UpdateDialog(info: u, currentLabel: currentLabel, downloader: downloader ?? downloadUpdate, installer: installer ?? installUpdate, canDownload: canDownload ?? (canDownloadUpdate && u.downloadUrl != null)),
+      ),
     );
 
 enum _Phase { ready, downloading, done, error }
@@ -145,14 +146,26 @@ class _UpdateDialogState extends State<UpdateDialog> with SingleTickerProviderSt
         );
 
     final size = widget.info.size > 0 ? '${_mb(widget.info.size)} MB' : null;
-    return Dialog(
+    return Scaffold(
       backgroundColor: bg,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(36)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          onPressed: () {
+            if (phase == _Phase.downloading) cancel.cancel();
+            Navigator.pop(context);
+          },
+          icon: Icon(Icons.close, color: fg),
+        ),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Container(
                 width: 76,
@@ -239,7 +252,9 @@ class _UpdateDialogState extends State<UpdateDialog> with SingleTickerProviderSt
               const SizedBox(height: 8),
               Center(child: TextButton(onPressed: () => Navigator.pop(context), child: Text('Close', style: TextStyle(color: mute)))),
             ],
-          ]),
+              ]),
+            ),
+          ),
         ),
       ),
     );

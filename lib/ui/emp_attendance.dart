@@ -1,7 +1,6 @@
 import 'dart:io' show File;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/accounts.dart';
@@ -252,6 +251,25 @@ class _AttendanceTabState extends State<_AttendanceTab> {
     }
   }
 
+  Future<void> _editOfficeGps() async {
+    final res = await Navigator.of(context).push<(double, double)>(
+      MaterialPageRoute(
+        builder: (_) => _OfficeGpsEditorPage(
+          initialLat: officeLat,
+          initialLng: officeLng,
+          fetchCurrentGps: () async {
+            final p = await _position();
+            return p == null ? null : (p.latitude, p.longitude);
+          },
+        ),
+      ),
+    );
+    if (res != null && mounted) {
+      emp.setOffice(res.$1, res.$2);
+      _say('Office geofence updated to ${res.$1.toStringAsFixed(5)}, ${res.$2.toStringAsFixed(5)} (${kOfficeRadiusM.round()} m radius).');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -341,9 +359,20 @@ class _AttendanceTabState extends State<_AttendanceTab> {
                   : 'Until the office position is set, every check-in needs a live face photo.',
               style: TextStyle(color: C.mute, fontSize: 12.5, height: 1.35),
             ),
+            if (officeSet)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Pinned GPS: ${officeLat!.toStringAsFixed(5)}, ${officeLng!.toStringAsFixed(5)}',
+                  style: TextStyle(color: C.sky, fontWeight: FontWeight.w700, fontSize: 12),
+                ),
+              ),
             if (s.account?.canSetOffice == true) ...[
               const SizedBox(height: 8),
-              OutlinedButton.icon(onPressed: busy ? null : _setOffice, icon: const Icon(Icons.pin_drop_outlined, size: 18), label: Text(officeSet ? 'Update office location here' : 'Set office location here')),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                OutlinedButton.icon(onPressed: busy ? null : _setOffice, icon: const Icon(Icons.my_location, size: 17), label: Text(officeSet ? 'Pin Current GPS' : 'Use My GPS')),
+                OutlinedButton.icon(onPressed: busy ? null : _editOfficeGps, icon: const Icon(Icons.edit_location_alt_outlined, size: 17), label: const Text('Edit Office Lat / Lng')),
+              ]),
             ],
           ]),
         ),
@@ -603,21 +632,27 @@ class _ToursTabState extends State<_ToursTab> {
   }
 
   void _add() {
-    final amt = double.tryParse(amount.text.trim()) ?? 0;
+    final kmErr = validateNumText(km.text, min: 0, max: 50000, allowZero: true);
+    final amtErr = validateNumText(amount.text, min: 1, max: 1000000, allowZero: false, required: true);
     if (site.text.trim().isEmpty) {
       setState(() => error = 'Enter the place or site visited.');
       return;
     }
-    if (amt <= 0) {
-      setState(() => error = 'Enter the amount.');
+    if (kmErr != null) {
+      setState(() => error = 'Distance (km): $kmErr');
       return;
     }
+    if (amtErr != null) {
+      setState(() => error = 'Amount: $amtErr');
+      return;
+    }
+    final amt = double.parse(amount.text.trim());
     emp.addTour(TourBill(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       date: _ymd(date),
       site: site.text.trim(),
       category: cat,
-      km: double.tryParse(km.text.trim()) ?? 0,
+      km: km.text.trim().isEmpty ? 0 : double.parse(km.text.trim()),
       amount: amt,
       notes: notes.text.trim(),
     ));
@@ -654,13 +689,13 @@ class _ToursTabState extends State<_ToursTab> {
               onChanged: (v) => setState(() => cat = v ?? cat),
             ),
             const SizedBox(height: 10),
-            Row(children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
                 child: TextField(
                   controller: km,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                  decoration: plainField().copyWith(hintText: 'Distance (km)'),
+                  onChanged: (_) => setState(() {}),
+                  decoration: plainField(error: validateNumText(km.text, min: 0, max: 50000, allowZero: true)).copyWith(hintText: 'Distance (km)'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -668,8 +703,8 @@ class _ToursTabState extends State<_ToursTab> {
                 child: TextField(
                   controller: amount,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                  decoration: plainField().copyWith(hintText: 'Amount (Rs.)'),
+                  onChanged: (_) => setState(() {}),
+                  decoration: plainField(error: validateNumText(amount.text, min: 1, max: 1000000, allowZero: false)).copyWith(hintText: 'Amount (Rs.)'),
                 ),
               ),
             ]),
@@ -709,6 +744,123 @@ class _ToursTabState extends State<_ToursTab> {
             ),
           ),
       ],
+    );
+  }
+}
+
+
+/// Full-screen Office Geofence Coordinates Editor (supports both GPS pin and validated manual Lat/Lng).
+class _OfficeGpsEditorPage extends StatefulWidget {
+  final double? initialLat;
+  final double? initialLng;
+  final Future<(double, double)?> Function() fetchCurrentGps;
+  const _OfficeGpsEditorPage({this.initialLat, this.initialLng, required this.fetchCurrentGps});
+
+  @override
+  State<_OfficeGpsEditorPage> createState() => _OfficeGpsEditorPageState();
+}
+
+class _OfficeGpsEditorPageState extends State<_OfficeGpsEditorPage> {
+  late final TextEditingController latCtrl = TextEditingController(
+    text: widget.initialLat == null ? '' : widget.initialLat!.toStringAsFixed(6),
+  );
+  late final TextEditingController lngCtrl = TextEditingController(
+    text: widget.initialLng == null ? '' : widget.initialLng!.toStringAsFixed(6),
+  );
+  bool locating = false;
+
+  @override
+  void dispose() {
+    latCtrl.dispose();
+    lngCtrl.dispose();
+    super.dispose();
+  }
+
+  String? get _latErr => validateNumText(latCtrl.text, min: -90, max: 90, allowZero: true, required: true);
+  String? get _lngErr => validateNumText(lngCtrl.text, min: -180, max: 180, allowZero: true, required: true);
+
+  Future<void> _useGps() async {
+    setState(() => locating = true);
+    final p = await widget.fetchCurrentGps();
+    if (!mounted) return;
+    setState(() {
+      locating = false;
+      if (p != null) {
+        latCtrl.text = p.$1.toStringAsFixed(6);
+        lngCtrl.text = p.$2.toStringAsFixed(6);
+      }
+    });
+  }
+
+  void _save() {
+    if (_latErr != null || _lngErr != null) {
+      setState(() {});
+      toast(context, 'Enter valid latitude (-90..90) and longitude (-180..180).');
+      return;
+    }
+    Navigator.pop(context, (double.parse(latCtrl.text.trim()), double.parse(lngCtrl.text.trim())));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(
+        backgroundColor: C.card,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Office Geofence Coordinates', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+              children: [
+                Text(
+                  'Check-ins within ${kOfficeRadiusM.round()} metres of these coordinates are recorded as Office Check In. Outside this radius, live face photo + field GPS are required.',
+                  style: TextStyle(color: C.mute, fontSize: 13, height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: locating ? null : _useGps,
+                  icon: locating
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.my_location),
+                  label: Text(locating ? 'Reading GPS...' : 'Fill Using My Current GPS'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: latCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                  onChanged: (_) => setState(() {}),
+                  decoration: plainField(error: _latErr).copyWith(labelText: 'Office Latitude *', hintText: 'e.g. 17.385044'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: lngCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                  onChanged: (_) => setState(() {}),
+                  decoration: plainField(error: _lngErr).copyWith(labelText: 'Office Longitude *', hintText: 'e.g. 78.486671'),
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _save,
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Save Office Geofence', style: TextStyle(fontWeight: FontWeight.w800)),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    backgroundColor: C.orange,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

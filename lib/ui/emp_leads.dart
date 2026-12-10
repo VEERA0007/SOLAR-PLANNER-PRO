@@ -55,13 +55,8 @@ class _LeadsPageState extends State<LeadsPage> {
   }
 
   Future<void> _edit([Lead? lead]) async {
-    final saved = await showModalBottomSheet<Lead>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: C.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-      builder: (_) => _LeadForm(lead: lead),
+    final saved = await Navigator.of(context).push<Lead>(
+      MaterialPageRoute(builder: (_) => _LeadForm(lead: lead)),
     );
     if (saved != null) {
       s.emp.upsertLead(saved);
@@ -234,6 +229,11 @@ class _LeadFormState extends State<_LeadForm> {
       setState(() => error = 'Enter a 10-digit mobile number.');
       return;
     }
+    final kwpErr = validateNumText(kwp.text, min: 0.1, max: 5000, allowZero: false);
+    if (kwpErr != null) {
+      setState(() => error = 'System size (kW): $kwpErr');
+      return;
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     Navigator.pop(
       context,
@@ -245,7 +245,7 @@ class _LeadFormState extends State<_LeadForm> {
         source: source,
         stage: stage,
         notes: notes.text.trim(),
-        kwp: double.tryParse(kwp.text.trim()) ?? 0,
+        kwp: kwp.text.trim().isEmpty ? 0 : double.parse(kwp.text.trim()),
         createdMs: widget.lead?.createdMs ?? now,
       ),
     );
@@ -253,16 +253,20 @@ class _LeadFormState extends State<_LeadForm> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
-        children: [
-          Row(children: [
-            Expanded(child: Text(widget.lead == null ? 'New lead' : 'Edit lead', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
-            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-          ]),
+    return Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(
+        backgroundColor: C.card,
+        surfaceTintColor: Colors.transparent,
+        title: Text(widget.lead == null ? 'New Lead' : 'Edit Lead', style: const TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+              children: [
           const FieldLabel('Customer name', icon: Icons.person_outline),
           TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: plainField()),
           const FieldLabel('Mobile number', icon: Icons.phone_outlined),
@@ -302,7 +306,7 @@ class _LeadFormState extends State<_LeadForm> {
             ),
           ]),
           const FieldLabel('System size of interest (kW, optional)'),
-          TextField(controller: kwp, keyboardType: const TextInputType.numberWithOptions(decimal: true), inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))], decoration: plainField()),
+          TextField(controller: kwp, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: plainField(error: validateNumText(kwp.text, min: 0.1, max: 5000, allowZero: false)).copyWith(hintText: 'e.g. 5')),
           const FieldLabel('Notes / follow-up'),
           TextField(controller: notes, maxLines: 3, decoration: plainField()),
           if (error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: TextStyle(color: C.red, fontWeight: FontWeight.w600))),
@@ -313,7 +317,10 @@ class _LeadFormState extends State<_LeadForm> {
             label: const Text('Save lead', style: TextStyle(fontWeight: FontWeight.w800)),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), backgroundColor: C.orange, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
           ),
-        ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

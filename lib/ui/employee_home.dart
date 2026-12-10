@@ -84,7 +84,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
     final alerts = s.prefs.omAlerts ? s.omAlerts : const <OmAlert>[];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom),
       children: [
         // ---------- header ----------
         Container(
@@ -163,47 +163,61 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
 
         // ---------- the four tools ----------
         Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 8), child: Text('Work tools', style: TextStyle(color: C.mute, fontWeight: FontWeight.w800, fontSize: 12.5))),
-        GridView.count(
-          crossAxisCount: 2,
+        LayoutBuilder(
+          builder: (context, bc) {
+            final cols = bc.maxWidth >= 820 ? 4 : 2;
+            final ratio = bc.maxWidth >= 820
+                ? 1.14
+                : bc.maxWidth >= 560
+                    ? 1.55
+                    : (bc.maxWidth < 350 ? 1.04 : 1.20);
+            return GridView.count(
+          crossAxisCount: cols,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 10,
           crossAxisSpacing: 10,
-          childAspectRatio: 1.18,
+          childAspectRatio: ratio,
           children: [
-            _Tool(
-              icon: Icons.fingerprint,
-              color: C.green,
-              title: 'Attendance',
-              sub: 'Leaves · Tour bills',
-              stat: open != null ? 'In ${clockText(open.inMs)}' : '${emp.leaves.where((l) => l.status == 'Pending').length} leave pending',
-              onTap: () => _go(AttendancePage(state: s)),
-            ),
-            _Tool(
-              icon: Icons.groups_outlined,
-              color: C.purple,
-              title: 'Leads',
-              sub: 'Follow up and convert',
-              stat: '$openLeads open',
-              onTap: () => _go(LeadsPage(state: s)),
-            ),
-            _Tool(
-              icon: Icons.speed_outlined,
-              color: C.sky,
-              title: 'Quick Estimator',
-              sub: 'Bill to system size',
-              stat: 'Instant estimate',
-              onTap: () => _go(QuickEstimatePage(state: s)),
-            ),
-            _Tool(
-              icon: Icons.request_quote_outlined,
-              color: C.orange,
-              title: 'Give a Quotation',
-              sub: 'PDF and Word',
-              stat: '$quotesThisMonth this month',
-              onTap: () => _go(QuotationPage(state: s)),
-            ),
+            if (s.account?.hasModule('attendance') ?? true)
+              _Tool(
+                icon: Icons.fingerprint,
+                color: C.green,
+                title: 'Attendance',
+                sub: 'Leaves · Tour bills',
+                stat: open != null ? 'In ${clockText(open.inMs)}' : '${emp.leaves.where((l) => l.status == 'Pending').length} leave pending',
+                onTap: () => _go(AttendancePage(state: s)),
+              ),
+            if (s.account?.hasModule('leads') ?? true)
+              _Tool(
+                icon: Icons.groups_outlined,
+                color: C.purple,
+                title: 'Leads',
+                sub: 'Follow up and convert',
+                stat: '$openLeads open',
+                onTap: () => _go(LeadsPage(state: s)),
+              ),
+            if (s.account?.hasModule('quick_estimate') ?? true)
+              _Tool(
+                icon: Icons.speed_outlined,
+                color: C.sky,
+                title: 'Quick Estimator',
+                sub: 'Bill to system size',
+                stat: 'Instant estimate',
+                onTap: () => _go(QuickEstimatePage(state: s)),
+              ),
+            if (s.account?.hasModule('quotation') ?? true)
+              _Tool(
+                icon: Icons.request_quote_outlined,
+                color: C.orange,
+                title: 'Give a Quotation',
+                sub: 'PDF and Word',
+                stat: '$quotesThisMonth this month',
+                onTap: () => _go(QuotationPage(state: s)),
+              ),
           ],
+        );
+          },
         ),
         const SizedBox(height: 14),
 

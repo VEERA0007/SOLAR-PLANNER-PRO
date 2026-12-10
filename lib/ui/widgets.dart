@@ -104,6 +104,31 @@ class FieldLabel extends StatelessWidget {
       );
 }
 
+/// Strict numeric text validation: never assumes 0 as default.
+/// Empty strings are allowed unless [required] is true; invalid syntax,
+/// forbidden zeros, or out-of-range values return a clear inline error message.
+String? validateNumText(
+  String raw, {
+  double? min,
+  double? max,
+  bool integer = false,
+  bool allowZero = true,
+  bool required = false,
+}) {
+  final s = raw.trim().replaceAll(',', '');
+  if (s.isEmpty) return required ? 'Required' : null;
+  final re = integer ? RegExp(r'^-?\d+$') : RegExp(r'^-?(?:\d+(?:\.\d*)?|\.\d+)$');
+  if (!re.hasMatch(s)) return integer ? 'Whole number only' : 'Enter a valid number';
+  final v = double.tryParse(s);
+  if (v == null || !v.isFinite) return 'Enter a valid number';
+  if (v < 0 && (min == null || min >= 0)) return 'Cannot be negative';
+  if (!allowZero && v == 0) return 'Must be greater than 0';
+  String fmt(double n) => n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+  if (min != null && v < min) return 'Min ${fmt(min)}';
+  if (max != null && v > max) return 'Max ${fmt(max)}';
+  return null;
+}
+
 InputDecoration plainField({String? error, Widget? suffix}) => InputDecoration(
       errorText: error,
       suffixIcon: suffix,

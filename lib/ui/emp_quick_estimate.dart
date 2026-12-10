@@ -21,7 +21,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
   bool byBill = true;
   bool dcr = true;
   String category = 'Residential';
-  late final TextEditingController amount = TextEditingController(text: '3000');
+  late final TextEditingController amount = TextEditingController();
   late final TextEditingController tariff = TextEditingController(text: widget.state.site.tariff.toStringAsFixed(2));
   final name = TextEditingController();
   final mobile = TextEditingController();
@@ -40,6 +40,10 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
   double _d(TextEditingController c, double def) => double.tryParse(c.text.trim()) ?? def;
 
   QuotationInput? _input() {
+    if (validateNumText(amount.text, min: 1, allowZero: false, required: true) != null ||
+        validateNumText(tariff.text, min: 0.5, max: 50, allowZero: false, required: true) != null) {
+      return null;
+    }
     final a = _d(amount, 0);
     final t = _d(tariff, 0);
     if (a <= 0 || t <= 0) return null;
@@ -108,16 +112,14 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
                     TextField(
                       controller: amount,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                      decoration: plainField(),
+                      decoration: plainField(error: validateNumText(amount.text, min: 1, allowZero: false)).copyWith(hintText: byBill ? 'Enter monthly bill' : 'Enter monthly units'),
                       onChanged: (_) => setState(() {}),
                     ),
                     const FieldLabel('Tariff (Rs. per unit)'),
                     TextField(
                       controller: tariff,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                      decoration: plainField(),
+                      decoration: plainField(error: validateNumText(tariff.text, min: 0.5, max: 50, allowZero: false)).copyWith(hintText: 'Enter tariff'),
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 12),

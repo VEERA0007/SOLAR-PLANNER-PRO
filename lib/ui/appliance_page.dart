@@ -5,6 +5,7 @@ import '../core/store.dart';
 import 'appliance_history.dart';
 import 'pdf_appliance.dart';
 import 'theme.dart';
+import 'widgets.dart' show validateNumText;
 
 TextStyle _mono(double size, Color color, {FontWeight w = FontWeight.w700}) =>
     TextStyle(fontFamilyFallback: kMono, fontSize: size, color: color, fontWeight: w);
@@ -208,15 +209,13 @@ class _AppliancePageState extends State<AppliancePage> {
   }
 
   Future<void> _edit(Appliance a, {bool isNew = false}) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: C.card,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-      builder: (_) => _EditSheet(a: a, isNew: isNew, onSave: () {
-        if (isNew) s.appliances.add(a);
-        s.saveAppliances();
-      }),
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _EditSheet(a: a, isNew: isNew, onSave: () {
+          if (isNew) s.appliances.add(a);
+          s.saveAppliances();
+        }),
+      ),
     );
   }
 
@@ -284,7 +283,7 @@ class _AppliancePageState extends State<AppliancePage> {
       Expanded(
         child: ListView(
           controller: scroll,
-          padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+          padding: EdgeInsets.fromLTRB(14, 6, 14, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom),
           children: [
             _summary(),
             _stepStrip(),
@@ -1318,12 +1317,8 @@ class _AppliancePageState extends State<AppliancePage> {
             ]),
           ),
           TextButton(
-            onPressed: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              backgroundColor: C.card,
-              shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-              builder: (_) => _RatesSheet(state: s),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => _RatesSheet(state: s)),
             ),
             child: const Text('Edit', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
@@ -1403,12 +1398,28 @@ class _RatesSheetState extends State<_RatesSheet> {
     super.dispose();
   }
 
+  String? _rateErr(int i) => validateNumText(
+        c[i].text,
+        min: i < 2 ? 1000 : 0,
+        max: 500000,
+        allowZero: i >= 2,
+        required: true,
+      );
+
   void _save({bool reset = false}) {
-    double v(int i, double d) => double.tryParse(c[i].text.trim()) ?? d;
-    const d = Rates();
+    if (!reset) {
+      for (var i = 0; i < 5; i++) {
+        if (_rateErr(i) != null) {
+          setState(() {});
+          toast(context, 'Fix highlighted rate errors before saving.');
+          return;
+        }
+      }
+    }
+    double v(int i) => double.parse(c[i].text.trim().replaceAll(',', ''));
     widget.state.rates = reset
         ? const Rates()
-        : Rates(dcr: v(0, d.dcr), nonDcr: v(1, d.nonDcr), hybridExtra: v(2, d.hybridExtra), offExtra: v(3, d.offExtra), battery: v(4, d.battery), updated: DateTime.now().millisecondsSinceEpoch);
+        : Rates(dcr: v(0), nonDcr: v(1), hybridExtra: v(2), offExtra: v(3), battery: v(4), updated: DateTime.now().millisecondsSinceEpoch);
     widget.state.saveRates();
     Navigator.pop(context);
   }
@@ -1416,27 +1427,51 @@ class _RatesSheetState extends State<_RatesSheet> {
   @override
   Widget build(BuildContext context) {
     const labels = ['DCR system (₹ per kWp)', 'Non-DCR system (₹ per kWp)', 'Hybrid extra (₹ per kWp)', 'Off-Grid extra (₹ per kWp)', 'Battery (₹ per kWh)'];
-    return Padding(
-      padding: EdgeInsets.fromLTRB(18, 16, 18, 16 + MediaQuery.of(context).viewInsets.bottom),
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Expanded(child: Text('Edit price list', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
-            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-          ]),
-          Text('Every quote and BOM uses these rates. Saving records today as the update date.', style: TextStyle(color: C.mute, fontSize: 13)),
-          const SizedBox(height: 12),
-          for (var i = 0; i < 5; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: TextField(controller: c[i], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: labels[i], isDense: true)),
+    return Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(
+        backgroundColor: C.card,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Edit Price List', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+              children: [
+                Text('Every quote and BOM uses these rates. Saving records today as the update date.', style: TextStyle(color: C.mute, fontSize: 13)),
+                const SizedBox(height: 16),
+                for (var i = 0; i < 5; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: TextField(
+                      controller: c[i],
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      onChanged: (_) => setState(() {}),
+                      decoration: plainField(error: _rateErr(i)).copyWith(
+                        labelText: labels[i],
+                        hintText: i >= 2 ? 'Enter amount (0 if none)' : 'Enter rate in ₹',
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Row(children: [
+                  OutlinedButton(onPressed: () => _save(reset: true), child: const Text('Reset to default')),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _save,
+                      style: FilledButton.styleFrom(backgroundColor: C.orange, minimumSize: const Size.fromHeight(50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+                      child: const Text('Save rates', style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                ]),
+              ],
             ),
-          Row(children: [
-            TextButton(onPressed: () => _save(reset: true), child: const Text('Reset to default')),
-            const Spacer(),
-            FilledButton(onPressed: _save, style: FilledButton.styleFrom(backgroundColor: C.orange), child: const Text('Save rates', style: TextStyle(fontWeight: FontWeight.w800))),
-          ]),
-        ]),
+          ),
+        ),
       ),
     );
   }
@@ -1474,15 +1509,17 @@ class _EditSheetState extends State<_EditSheet> {
   late final TextEditingController name, watts, qty, hours, start;
   Preset? preset;
 
+  bool _submitted = false;
+
   @override
   void initState() {
     super.initState();
     final a = widget.a;
     name = TextEditingController(text: a.name);
-    watts = TextEditingController(text: _n(a.watts));
-    qty = TextEditingController(text: '${a.qty}');
-    hours = TextEditingController(text: _n(a.hours));
-    start = TextEditingController(text: '${a.start}');
+    watts = TextEditingController(text: widget.isNew ? '' : (a.watts > 0 ? _n(a.watts) : ''));
+    qty = TextEditingController(text: widget.isNew ? '' : (a.qty > 0 ? '${a.qty}' : ''));
+    hours = TextEditingController(text: widget.isNew ? '' : (a.hours > 0 ? _n(a.hours) : ''));
+    start = TextEditingController(text: widget.isNew ? '' : '${a.start}');
     preset = presetFor(a.name);
   }
 
@@ -1494,22 +1531,31 @@ class _EditSheetState extends State<_EditSheet> {
     super.dispose();
   }
 
-  double get w => double.tryParse(watts.text) ?? 0;
-  int get q => (int.tryParse(qty.text) ?? 1).clamp(1, 1000);
-  double get h => (double.tryParse(hours.text) ?? 0).clamp(0, 24).toDouble();
+  String? get _wattsErr => validateNumText(watts.text, min: 1, max: 1000000, allowZero: false, required: _submitted);
+  String? get _qtyErr => validateNumText(qty.text, min: 1, max: 1000, integer: true, allowZero: false, required: _submitted);
+  String? get _hoursErr => validateNumText(hours.text, min: 0.1, max: 24, allowZero: false, required: _submitted);
+  String? get _startErr => validateNumText(start.text, min: 0, max: 23, integer: true, allowZero: true, required: false);
+
+  double get w => _wattsErr == null ? (double.tryParse(watts.text.trim()) ?? 0) : 0;
+  int get q => _qtyErr == null ? (int.tryParse(qty.text.trim()) ?? 0) : 0;
+  double get h => _hoursErr == null ? (double.tryParse(hours.text.trim()) ?? 0) : 0;
 
   void _save() {
+    setState(() => _submitted = true);
+    if (_wattsErr != null || _qtyErr != null || _hoursErr != null || _startErr != null) {
+      return;
+    }
     final a = widget.a;
     a.name = name.text.trim().isEmpty ? 'Appliance' : name.text.trim();
-    a.watts = w.clamp(0, 1000000).toDouble();
-    a.qty = q;
-    a.hours = h;
-    a.start = (int.tryParse(start.text) ?? 0).clamp(0, 23);
+    a.watts = double.parse(watts.text.trim());
+    a.qty = int.parse(qty.text.trim());
+    a.hours = double.parse(hours.text.trim());
+    a.start = start.text.trim().isEmpty ? 0 : int.parse(start.text.trim());
     widget.onSave();
     Navigator.pop(context);
   }
 
-  Widget _field(String label, TextEditingController c, {bool decimal = false, int flex = 1}) => Expanded(
+  Widget _field(String label, TextEditingController c, {bool decimal = false, int flex = 1, String? error}) => Expanded(
         flex: flex,
         child: Padding(
           padding: const EdgeInsets.only(right: 8),
@@ -1517,7 +1563,13 @@ class _EditSheetState extends State<_EditSheet> {
             controller: c,
             keyboardType: TextInputType.numberWithOptions(decimal: decimal),
             onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: label, isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12)),
+            decoration: InputDecoration(
+              labelText: label,
+              errorText: error,
+              errorMaxLines: 2,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+            ),
           ),
         ),
       );
@@ -1534,21 +1586,27 @@ class _EditSheetState extends State<_EditSheet> {
             Wrap(spacing: 8, runSpacing: 6, children: chips),
           ]),
         );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(18, 16, 18, 16 + MediaQuery.of(context).viewInsets.bottom),
-      child: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(widget.isNew ? 'Add appliance' : 'Edit appliance', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800))),
-            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-          ]),
+    return Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(
+        backgroundColor: C.card,
+        surfaceTintColor: Colors.transparent,
+        title: Text(widget.isNew ? 'Add Appliance' : 'Edit Appliance', style: const TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+              children: [
           TextField(
             controller: name,
             onChanged: (v) => setState(() => preset = presetFor(v)),
             decoration: const InputDecoration(labelText: 'Appliance name'),
           ),
           const SizedBox(height: 10),
-          Row(children: [_field('Watts (each)', watts, decimal: true, flex: 2), _field('Qty', qty), _field('Hours/day', hours, decimal: true, flex: 2), _field('Start hr', start)]),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [_field('Watts (each)', watts, decimal: true, flex: 2, error: _wattsErr), _field('Qty', qty, error: _qtyErr), _field('Hours/day', hours, decimal: true, flex: 2, error: _hoursErr), _field('Start hr', start, error: _startErr)]),
           if (p != null && p.variants.isNotEmpty)
             chipRow('SUGGESTED RATINGS', [
               for (final v in p.variants)
@@ -1587,7 +1645,10 @@ class _EditSheetState extends State<_EditSheet> {
               child: Text(widget.isNew ? 'Add appliance' : 'Save changes', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             ),
           ),
-        ]),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

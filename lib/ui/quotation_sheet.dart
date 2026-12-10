@@ -12,13 +12,8 @@ import 'widgets.dart';
 /// The one download window used by Quick Estimator, Give a Quotation and the Estimator tab.
 /// It always builds the same PDF and Word file from the same [QuotationInput].
 Future<void> showQuotationSheet(BuildContext context, AppState s, QuotationInput input) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: C.card,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-    builder: (_) => _QuotationSheet(state: s, input: input.copy()),
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(builder: (_) => _QuotationSheet(state: s, input: input.copy())),
   );
 }
 
@@ -156,24 +151,23 @@ class _QuotationSheetState extends State<_QuotationSheet> {
   @override
   Widget build(BuildContext context) {
     final quote = Quotation.build(q);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
-        children: [
-          Row(children: [
-            Container(width: 42, height: 42, decoration: BoxDecoration(color: C.chipSun, shape: BoxShape.circle), child: Icon(Icons.description_outlined, color: C.orange)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Quotation', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                Text(q.quoteNumber.isEmpty ? 'Number is given when you download' : q.quoteNumber, style: TextStyle(color: C.mute, fontSize: 12.5)),
-              ]),
-            ),
-            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
-          ]),
+    return Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(
+        backgroundColor: C.card,
+        surfaceTintColor: Colors.transparent,
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Download Quotation', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text(q.quoteNumber.isEmpty ? 'Number is given when you download' : q.quoteNumber, style: TextStyle(color: C.mute, fontSize: 12)),
+        ]),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+              children: [
           const FieldLabel('Customer name', icon: Icons.person_outline),
           TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: plainField(), onChanged: (_) => setState(() {})),
           const FieldLabel('Mobile number', icon: Icons.phone_outlined),
@@ -233,7 +227,10 @@ class _QuotationSheetState extends State<_QuotationSheet> {
           ]),
           const SizedBox(height: 8),
           Text('10-page proposal on the Gensolar letterhead. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
-        ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -59,7 +59,7 @@ class _QuotationPageState extends State<QuotationPage> {
     }
     rate = TextEditingController(text: t(i?.ratePerKw ?? defaultRatePerKw(startKw, standard, system)));
     gst = TextEditingController(text: t(i?.gstPercent ?? 8.9));
-    units = TextEditingController(text: t(i?.monthlyUnits ?? 500));
+    units = TextEditingController(text: (i != null && i.monthlyUnits > 0) ? t(i.monthlyUnits) : '');
     tariff = TextEditingController(text: t(i?.tariff ?? double.parse(s.site.tariff.toStringAsFixed(2))));
     yieldC = TextEditingController(text: t(i?.yieldPerKwDay ?? double.parse(s.locationYield.toStringAsFixed(2))));
     if (i == null) _autoPhase(startKw);
@@ -112,13 +112,12 @@ class _QuotationPageState extends State<QuotationPage> {
     return q;
   }
 
-  Widget _num(String label, TextEditingController c, {String? hint, VoidCallback? onChanged, bool decimal = true}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _num(String label, TextEditingController c, {String? hint, VoidCallback? onChanged, bool decimal = true, double? min, double? max, bool allowZero = true, bool required = false}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         FieldLabel(label),
         TextField(
           controller: c,
           keyboardType: TextInputType.numberWithOptions(decimal: decimal),
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-          decoration: plainField().copyWith(hintText: hint),
+          decoration: plainField(error: validateNumText(c.text, min: min, max: max, integer: !decimal, allowZero: allowZero, required: required)).copyWith(hintText: hint),
           onChanged: (_) => onChanged != null ? onChanged() : setState(() {}),
         ),
       ]);
@@ -178,7 +177,7 @@ class _QuotationPageState extends State<QuotationPage> {
                     title: 'System',
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Expanded(child: _num('System size (kW)', kw, onChanged: _afterSizeChange)),
+                        Expanded(child: _num('System size (kW)', kw, hint: 'e.g. 3', min: 0.5, max: 5000, allowZero: false, onChanged: _afterSizeChange)),
                         const SizedBox(width: 10),
                         Expanded(
                           child: _drop('Panel (Wp)', '$panelWp', [for (final p in _panelChoices) '$p'], (v) {
@@ -230,13 +229,13 @@ class _QuotationPageState extends State<QuotationPage> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Expanded(
-                          child: _num('Rate per kW (before GST)', rate, onChanged: () {
+                          child: _num('Rate per kW (before GST)', rate, hint: 'Enter rate', min: 1, max: 1000000, allowZero: false, onChanged: () {
                             rateAuto = false;
                             setState(() {});
                           }),
                         ),
                         const SizedBox(width: 10),
-                        Expanded(child: _num('GST %', gst)),
+                        Expanded(child: _num('GST %', gst, hint: '0 - 28', min: 0, max: 28, allowZero: true)),
                       ]),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
@@ -251,11 +250,11 @@ class _QuotationPageState extends State<QuotationPage> {
                     icon: Icons.bolt_outlined,
                     title: 'Usage and sun',
                     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: _num('Units per month', units)),
+                      Expanded(child: _num('Units per month', units, min: 1, allowZero: false)),
                       const SizedBox(width: 8),
-                      Expanded(child: _num('Tariff (Rs./unit)', tariff)),
+                      Expanded(child: _num('Tariff (Rs./unit)', tariff, min: 0.5, max: 50, allowZero: false)),
                       const SizedBox(width: 8),
-                      Expanded(child: _num('kWh per kW/day', yieldC)),
+                      Expanded(child: _num('kWh per kW/day', yieldC, min: 1, max: 7, allowZero: false)),
                     ]),
                   ),
                   Panel(
@@ -276,6 +275,16 @@ class _QuotationPageState extends State<QuotationPage> {
                     onPressed: () {
                       if (name.text.trim().isEmpty || place.text.trim().isEmpty) {
                         toast(context, 'Enter the customer name and site place first');
+                        return;
+                      }
+                      final numErr = validateNumText(kw.text, min: 0.5, max: 5000, allowZero: false, required: true) ??
+                          validateNumText(rate.text, min: 1, max: 1000000, allowZero: false, required: true) ??
+                          validateNumText(gst.text, min: 0, max: 28, allowZero: true) ??
+                          validateNumText(units.text, min: 1, allowZero: false) ??
+                          validateNumText(tariff.text, min: 0.5, max: 50, allowZero: false) ??
+                          validateNumText(yieldC.text, min: 1, max: 7, allowZero: false);
+                      if (numErr != null) {
+                        toast(context, 'Fix highlighted numeric field: $numErr');
                         return;
                       }
                       showQuotationSheet(context, s, q);

@@ -4,6 +4,7 @@ import '../core/calc.dart';
 import '../core/fleet.dart';
 import '../core/store.dart';
 import 'inv_widgets.dart';
+import 'inverter_health_bar.dart';
 import 'inverter_sync_sheet.dart';
 import 'om_alerts.dart';
 import 'theme.dart';
@@ -26,7 +27,7 @@ class InverterTab extends StatelessWidget {
           onRefresh: () => s.refreshInverters(force: true),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: EdgeInsets.fromLTRB(16, 8, 16, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom),
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 12, 0, 12),
@@ -53,6 +54,8 @@ class InverterTab extends StatelessWidget {
                 ]),
               ),
               if (plants.isEmpty) _Empty(onAdd: () => showInverterSyncDialog(context, s)) else ...[
+                LiveSyncControlBar(state: s),
+                const SizedBox(height: 10),
                 _FleetSummary(plants: plants),
                 const SizedBox(height: 4),
                 _PlantPicker(state: s, plants: plants, selectedId: sel?.id ?? ''),
@@ -189,6 +192,7 @@ class _PlantDetail extends StatelessWidget {
           ),
         ]),
       ),
+      LoggerConnectionHealthBadge(plant: plant),
       if (plant.error.isNotEmpty)
         Container(
           margin: const EdgeInsets.only(bottom: 12),

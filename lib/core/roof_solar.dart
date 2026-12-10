@@ -112,7 +112,85 @@ bool _cellFits(List<Pt> roof, double x, double y, double w, double d, double set
   return true;
 }
 
-SouthLayout _layoutFor(List<Pt> roof, bool landscape, double area, double longMm, double shortMm, double latDeg, double frontFt, double? backFt, double gapMm, double setbackMm) {
+/// 6-parameter engineering clearance & walkway configuration for rooftop layouts.
+class EngineeringLayoutConfig {
+  final double panelGapMm;
+  final double setbackMm;
+  final double? interRowGapMm; // null = auto shadow-free pitch from latitude
+  final double fabricationClearanceMm;
+  final double walkwayWidthMm;
+  final int walkwayEveryNRows; // 0 = no service walkways
+  final double obstacleClearanceMm;
+
+  const EngineeringLayoutConfig({
+    this.panelGapMm = 25,
+    this.setbackMm = 500,
+    this.interRowGapMm,
+    this.fabricationClearanceMm = 150,
+    this.walkwayWidthMm = 600,
+    this.walkwayEveryNRows = 0,
+    this.obstacleClearanceMm = 400,
+  });
+
+  EngineeringLayoutConfig copyWith({
+    double? panelGapMm,
+    double? setbackMm,
+    double? interRowGapMm,
+    bool clearInterRowGap = false,
+    double? fabricationClearanceMm,
+    double? walkwayWidthMm,
+    int? walkwayEveryNRows,
+    double? obstacleClearanceMm,
+  }) =>
+      EngineeringLayoutConfig(
+        panelGapMm: panelGapMm ?? this.panelGapMm,
+        setbackMm: setbackMm ?? this.setbackMm,
+        interRowGapMm: clearInterRowGap ? null : (interRowGapMm ?? this.interRowGapMm),
+        fabricationClearanceMm: fabricationClearanceMm ?? this.fabricationClearanceMm,
+        walkwayWidthMm: walkwayWidthMm ?? this.walkwayWidthMm,
+        walkwayEveryNRows: walkwayEveryNRows ?? this.walkwayEveryNRows,
+        obstacleClearanceMm: obstacleClearanceMm ?? this.obstacleClearanceMm,
+      );
+}
+
+bool _cellClearsObstacles(double x, double y, double w, double d, List<List<Pt>> obsPolys, double clearanceM) {
+  if (obsPolys.isEmpty) return true;
+  final pts = [
+    Pt(x, y),
+    Pt(x + w, y),
+    Pt(x + w, y + d),
+    Pt(x, y + d),
+    Pt(x + w / 2, y + d / 2),
+  ];
+  for (final poly in obsPolys) {
+    if (poly.length < 3) continue;
+    for (final q in pts) {
+      if (pointInPolygon(q, poly) || distToPolygonEdge(q, poly) < clearanceM - 1e-9) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+SouthLayout _layoutFor(
+  List<Pt> roof,
+  bool landscape,
+  double area,
+  double longMm,
+  double shortMm,
+  double latDeg,
+  double frontFt,
+  double? backFt,
+  double gapMm,
+  double setbackMm, {
+  double? interRowGapMm,
+  double fabricationClearanceMm = 0,
+  double walkwayWidthMm = 0,
+  int walkwayEveryNRows = 0,
+  double obstacleClearanceMm = 0,
+  List<List<Pt>> roofObstaclePolys = const [],
+}) {
   final long = longMm / 1000, short = shortMm / 1000, gap = gapMm / 1000;
   final modules = landscape ? 2 : 1;
   final cellW = landscape ? long : short;
@@ -120,8 +198,11 @@ SouthLayout _layoutFor(List<Pt> roof, bool landscape, double area, double longMm
   final back = backFt ?? backLegForLatitude(latDeg, frontFt, slope);
   final st = Structure(frontFt: frontFt, backFt: back, slopeM: slope);
   final depth = st.planDepthM;
-  final pitch = rowPitchM(st, latDeg);
-  final setback = setbackMm / 1000;
+  final autoPitch = rowPitchM(st, latDeg);
+  final pitch = interRowGapMm != null ? math.max(depth + 0.1, depth + interRowGapMm / 1000) : autoPitch;
+  final setback = (setbackMm + fabricationClearanceMm) / 1000;
+  final walkwayM = walkwayWidthMm / 1000;
+  final obsClearM = obstacleClearanceMm / 1000;
 
   var minX = double.infinity, minY = double.infinity, maxX = -double.infinity, maxY = -double.infinity;
   for (final p in roof) {
@@ -135,11 +216,19 @@ SouthLayout _layoutFor(List<Pt> roof, bool landscape, double area, double longMm
   for (var oy = 0; oy < 6; oy++) {
     for (var ox = 0; ox < 4; ox++) {
       final cells = <PlacedPanel>[];
-      for (var y = minY + setback + pitch * oy / 6; y + depth <= maxY - setback + 1e-9; y += pitch) {
+      var y = minY + setback + pitch * oy / 6;
+      var rowIdx = 0;
+      while (y + depth <= maxY - setback + 1e-9) {
         for (var x = minX + setback + sx * ox / 4; x + cellW <= maxX - setback + 1e-9; x += sx) {
-          if (_cellFits(roof, x, y, cellW, depth, setback)) {
+          if (_cellFits(roof, x, y, cellW, depth, setback) &&
+              _cellClearsObstacles(x, y, cellW, depth, roofObstaclePolys, obsClearM)) {
             cells.add(PlacedPanel(x0: x, x1: x + cellW, yLow: y, yHigh: y + depth, zLow: frontFt * ftToM, zHigh: back * ftToM, modules: modules));
           }
+        }
+        rowIdx++;
+        y += pitch;
+        if (walkwayEveryNRows > 0 && walkwayM > 0 && rowIdx % walkwayEveryNRows == 0) {
+          y += walkwayM;
         }
       }
       if (cells.length > best.length) best = cells;
@@ -161,10 +250,21 @@ SouthLayout layoutSouthFacing(
   int orientation = 0,
   double gapMm = 25,
   double setbackMm = 500,
+  double? interRowGapMm,
+  double fabricationClearanceMm = 0,
+  double walkwayWidthMm = 0,
+  int walkwayEveryNRows = 0,
+  double obstacleClearanceMm = 0,
+  List<List<Pt>> roofObstaclePolys = const [],
 }) {
   final area = polygonArea(roof);
   final north = latDeg >= 0;
   final plane = north ? roof : [for (final p in roof) Pt(p.x, -p.y)];
+  final obsPlane = north
+      ? roofObstaclePolys
+      : [
+          for (final poly in roofObstaclePolys) [for (final p in poly) Pt(p.x, -p.y)],
+        ];
   if (roof.length < 3 || area < 1) {
     final st = Structure(frontFt: frontFt, backFt: backFt ?? frontFt + 2, slopeM: longMm / 1000);
     return SouthLayout(area, const [], st, false, rowPitchM(st, latDeg));
@@ -172,7 +272,24 @@ SouthLayout layoutSouthFacing(
   final options = orientation == 1 ? [false] : (orientation == 2 ? [true] : [false, true]);
   SouthLayout? best;
   for (final land in options) {
-    final c = _layoutFor(plane, land, area, longMm, shortMm, latDeg, frontFt, backFt, gapMm, setbackMm);
+    final c = _layoutFor(
+      plane,
+      land,
+      area,
+      longMm,
+      shortMm,
+      latDeg,
+      frontFt,
+      backFt,
+      gapMm,
+      setbackMm,
+      interRowGapMm: interRowGapMm,
+      fabricationClearanceMm: fabricationClearanceMm,
+      walkwayWidthMm: walkwayWidthMm,
+      walkwayEveryNRows: walkwayEveryNRows,
+      obstacleClearanceMm: obstacleClearanceMm,
+      roofObstaclePolys: obsPlane,
+    );
     if (best == null || c.panelCount > best.panelCount) best = c;
   }
   final out = best!;

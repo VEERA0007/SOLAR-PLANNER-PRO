@@ -36,47 +36,37 @@ class OmBadgeButton extends StatelessWidget {
   }
 }
 
-/// The O&M popup window (Home). It shows the same alerts as Settings > Alerts.
-Future<void> showOmAlertsPopup(BuildContext context, AppState s) => showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        final h = MediaQuery.of(ctx).size.height;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 560, maxHeight: h * .85),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
-                child: Row(children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(color: C.chipSun, shape: BoxShape.circle),
-                    child: Icon(Icons.notifications_active_outlined, color: C.orange),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('O&M alerts', style: TextStyle(fontSize: 18.5, fontWeight: FontWeight.w800)),
-                      Text(s.isEmployee ? 'All connected inverters' : 'Your inverter', style: TextStyle(color: C.mute, fontSize: 12.5)),
-                    ]),
-                  ),
-                  IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
-                ]),
-              ),
-              Divider(color: C.line, height: 1),
-              Flexible(
+/// Dedicated full-screen O&M Alerts screen. Background screen is locked while open.
+Future<void> showOmAlertsPopup(BuildContext context, AppState s) => Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (ctx) => Scaffold(
+          backgroundColor: C.bg,
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('O&M alerts', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              Text(s.isEmployee ? 'All connected inverters' : 'Your inverter', style: TextStyle(color: C.mute, fontSize: 12)),
+            ]),
+          ),
+          body: SafeArea(
+            top: false,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
                   child: OmAlertsList(state: s),
                 ),
               ),
-            ]),
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
 
 /// Alert cards for the signed-in user: a customer sees the one inverter, an employee sees every

@@ -10,8 +10,10 @@ import '../core/store.dart';
 import '../core/tariff.dart';
 import '../core/quotation.dart';
 import 'quotation_sheet.dart';
+import 'panel_specs_page.dart';
 import 'roof_map.dart';
 import 'theme.dart';
+import 'widgets.dart' show validateNumText;
 
 /// Solar Estimator: New Install (with 4-state USC bill fetch, inline tariff/DISCOM
 /// selector, custom rate override, roof map, BOM, ROI & Customer page),
@@ -56,7 +58,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
   UscCaptchaChallenge? uscCaptcha;
   List<UscMonthEntry> uscMonths = [];
 
-  final units = TextEditingController(text: '400');
+  final units = TextEditingController();
   final bill = TextEditingController();
   final helperBillCtrl = TextEditingController();
   final uscCtrl = TextEditingController();
@@ -73,14 +75,14 @@ class _EstimatorPageState extends State<EstimatorPage> {
   final address = TextEditingController();
   final plantTitleCtrl = TextEditingController(); // optional heading line for the quotation
   final search = TextEditingController();
-  final exWp = TextEditingController(text: '550'),
+  final exWp = TextEditingController(),
       exQty = TextEditingController(),
       exInv = TextEditingController(),
       exGen = TextEditingController();
   final customCost = TextEditingController();
   // Standalone Generation tab controllers
-  final genKw = TextEditingController(text: '3.0');
-  final genUse = TextEditingController(text: '400');
+  final genKw = TextEditingController();
+  final genUse = TextEditingController();
   final genTariff = TextEditingController();
 
   String exArch = 'String inverter (Central MPPT)';
@@ -512,6 +514,23 @@ class _EstimatorPageState extends State<EstimatorPage> {
     });
   }
 
+  Future<void> _openPanelSpecs() async {
+    final res = await Navigator.of(context).push<PanelMatrixResult>(
+      MaterialPageRoute(
+        builder: (_) => PanelSpecsPage(
+          initialWp: _panel.wp,
+          initialAreaM2: double.tryParse(roof.text.trim()),
+        ),
+      ),
+    );
+    if (res == null || !mounted) return;
+    setState(() {
+      if (res.areaM2 > 0) roof.text = res.areaM2.toStringAsFixed(1);
+      final idx = panelsFor(dcr).indexWhere((p) => p.wp == res.panelWp);
+      if (idx >= 0) panelIdx = idx;
+    });
+  }
+
   // ---------- small building blocks ----------
   Widget _title(IconData ic, Color c, String t, String sub) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(width: 42, height: 42, decoration: BoxDecoration(color: c.withValues(alpha: .15), shape: BoxShape.circle), child: Icon(ic, color: c, size: 22)),
@@ -542,14 +561,21 @@ class _EstimatorPageState extends State<EstimatorPage> {
         ),
       );
 
-  Widget _field(TextEditingController c, String label, {String? hint, String? prefix, String? suffix, VoidCallback? onChanged, bool decimal = true}) => TextField(
+  Widget _field(TextEditingController c, String label, {String? hint, String? prefix, String? suffix, VoidCallback? onChanged, bool decimal = true, double? min, double? max, bool allowZero = true}) => TextField(
         controller: c,
         keyboardType: TextInputType.numberWithOptions(decimal: decimal),
         onChanged: (_) {
           setState(() {});
           onChanged?.call();
         },
-        decoration: InputDecoration(labelText: label, hintText: hint, prefixText: prefix, suffixText: suffix, isDense: true),
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          prefixText: prefix,
+          suffixText: suffix,
+          errorText: validateNumText(c.text, min: min, max: max, integer: !decimal, allowZero: allowZero),
+          isDense: true,
+        ),
       );
 
   Widget _note(IconData ic, Color c, String text) => Container(
@@ -730,12 +756,17 @@ class _EstimatorPageState extends State<EstimatorPage> {
     Widget? trailing,
     bool highlightedGreen = false,
     VoidCallback? onChanged,
-  }) =>
+    double? min = 0.1,
+    double? max,
+    bool allowZero = false,
+  }) {
+    final err = validateNumText(controller.text, min: min, max: max, allowZero: allowZero);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(
         decoration: BoxDecoration(
           color: highlightedGreen ? C.green.withValues(alpha: .07) : C.card2,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: highlightedGreen ? C.green.withValues(alpha: .45) : C.line),
+          border: Border.all(color: err != null ? C.red : (highlightedGreen ? C.green.withValues(alpha: .45) : C.line)),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
         child: Row(children: [
@@ -766,7 +797,14 @@ class _EstimatorPageState extends State<EstimatorPage> {
           ),
           if (trailing != null) ...[const SizedBox(width: 8), trailing],
         ]),
-      );
+      ),
+      if (err != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4, left: 6),
+          child: Text(err, style: TextStyle(color: C.red, fontSize: 11.5, fontWeight: FontWeight.w700)),
+        ),
+    ]);
+  }
 
   // ---------- page frame ----------
   @override
@@ -848,7 +886,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
       ),
       Expanded(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+          padding: EdgeInsets.fromLTRB(14, 12, 14, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom),
           children: switch (tab) {
             1 => _existing(),
             2 => _generation(),
@@ -1680,6 +1718,24 @@ class _EstimatorPageState extends State<EstimatorPage> {
                 ]),
               ),
             ),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: _openPanelSpecs,
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: C.sky.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: C.sky.withValues(alpha: .65), width: 1.5),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.grid_view_outlined, color: C.sky, size: 17),
+                  const SizedBox(width: 4),
+                  Text('Matrix', style: TextStyle(color: C.sky, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                ]),
+              ),
+            ),
           ]),
           if (roofTrace != null)
             _note(Icons.roofing, C.green, 'Traced roof: ${roofTrace!.areaM2.toStringAsFixed(1)} m². It fits ${roofTrace!.panels} panels (${roofTrace!.kwp.toStringAsFixed(2)} kWp).'),
@@ -1709,7 +1765,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
               Text('Based on Inverter', style: TextStyle(color: C.mute, fontSize: 11, fontWeight: FontWeight.w600)),
             ]),
             const SizedBox(height: 6),
-            _roundedNumberBox(controller: backup, hint: 'Enter backup hours based on inverter'),
+            _roundedNumberBox(controller: backup, hint: 'Enter backup hours based on inverter', min: 0.5, max: 24, allowZero: false),
           ],
         ]),
       ),
@@ -2224,7 +2280,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
           ]),
           if (sys.hasBattery) ...[
             const SizedBox(height: 10),
-            _field(backup, 'Battery backup (hours)', hint: 'Enter hrs (inverter)', onChanged: _recalc),
+            _field(backup, 'Battery backup (hours)', hint: 'Enter hrs (inverter)', min: 0.5, max: 24, allowZero: false, onChanged: _recalc),
           ],
         ]),
       ),
@@ -2420,7 +2476,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
           const SizedBox(height: 4),
           Text('Add your installation cost and see how quickly you will start saving.', style: TextStyle(color: C.mute, fontSize: 12.5)),
           const SizedBox(height: 10),
-          _field(customCost, 'Installation cost', prefix: '₹ '),
+          _field(customCost, 'Installation cost', prefix: '₹ ', min: 1, allowZero: false),
           const SizedBox(height: 10),
           _bigButton('Calculate', () {
             final c = _num(customCost);
@@ -2572,15 +2628,15 @@ class _EstimatorPageState extends State<EstimatorPage> {
           ],
           _gap(),
           Row(children: [
-            Expanded(child: _field(exWp, 'Panel wattage', suffix: 'W')),
+            Expanded(child: _field(exWp, 'Panel wattage', suffix: 'W', min: 50, max: 1200, allowZero: false)),
             const SizedBox(width: 10),
-            Expanded(child: _field(exQty, 'Panel quantity', decimal: false)),
+            Expanded(child: _field(exQty, 'Panel quantity', decimal: false, min: 1, max: 100000, allowZero: false)),
           ]),
           const SizedBox(height: 10),
           Row(children: [
             Expanded(child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13), decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.line)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('Total capacity', style: TextStyle(color: C.mute, fontSize: 11.5)), Text('${kwp.toStringAsFixed(2)} kWp', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16))]))),
             const SizedBox(width: 10),
-            Expanded(child: _field(exInv, 'Inverter capacity', suffix: 'kW')),
+            Expanded(child: _field(exInv, 'Inverter capacity', suffix: 'kW', min: 0.5, max: 5000, allowZero: false)),
           ]),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
@@ -2591,7 +2647,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
             onChanged: (v) => setState(() => exArch = v ?? exArch),
           ),
           const SizedBox(height: 10),
-          _field(exGen, 'Actual generation last month', suffix: 'kWh'),
+          _field(exGen, 'Actual generation last month', suffix: 'kWh', min: 0, allowZero: true),
         ]),
       ),
       _gap(),
@@ -2650,12 +2706,12 @@ class _EstimatorPageState extends State<EstimatorPage> {
           _title(Icons.flash_on, C.green, 'Power Generation & Yield Calculator', '${s.site.city} · ${y.toStringAsFixed(2)} kWh/kWp/day location yield'),
           _gap(12),
           Row(children: [
-            Expanded(child: _field(genKw, 'System size', suffix: 'kW')),
+            Expanded(child: _field(genKw, 'System size', suffix: 'kW', min: 0.5, max: 5000, allowZero: false)),
             const SizedBox(width: 10),
-            Expanded(child: _field(genUse, 'Monthly usage', suffix: 'kWh')),
+            Expanded(child: _field(genUse, 'Monthly usage', suffix: 'kWh', min: 0, allowZero: true)),
           ]),
           const SizedBox(height: 10),
-          _field(genTariff, 'Tariff rate (blank = ₹${tariff.toStringAsFixed(2)})', prefix: '₹ ', suffix: '/kWh'),
+          _field(genTariff, 'Tariff rate (blank = ₹${tariff.toStringAsFixed(2)})', prefix: '₹ ', suffix: '/kWh', min: 0.5, max: 50, allowZero: false),
           const SizedBox(height: 8),
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (final preset in const [1.0, 2.0, 3.0, 5.0, 10.0])

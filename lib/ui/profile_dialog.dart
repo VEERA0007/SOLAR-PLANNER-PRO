@@ -15,36 +15,66 @@ import 'widgets.dart';
 /// Profile. Values come from the account record and from the connected inverter, so they are
 /// read-only. The only thing an employee can change here is the profile photo.
 Future<void> showProfileDialog(BuildContext context, AppState s) =>
-    showDialog<void>(context: context, builder: (_) => s.isEmployee ? _EmployeeProfile(state: s) : _CustomerProfile(state: s));
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => s.isEmployee ? _EmployeeProfile(state: s) : _CustomerProfile(state: s),
+      ),
+    );
 
 String fmtDate(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
 
 String _or(String v) => v.trim().isEmpty ? 'NA' : v.trim();
 
 Widget _shell(BuildContext context, {required Widget header, required List<Widget> body, TabController? tabs, List<String>? labels}) {
-  final h = MediaQuery.of(context).size.height;
-  return Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: 560, maxHeight: h * .9),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Padding(padding: const EdgeInsets.fromLTRB(20, 18, 16, 12), child: header),
+  return Scaffold(
+    backgroundColor: C.bg,
+    body: SafeArea(
+      child: Column(children: [
+        Container(
+          color: C.card,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(children: [
+            IconButton(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.arrow_back),
+              tooltip: 'Back',
+            ),
+            const SizedBox(width: 4),
+            Expanded(child: header),
+          ]),
+        ),
         Divider(color: C.line, height: 1),
-        if (tabs != null && labels != null) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: PillTabs(controller: tabs, labels: labels)),
-        Flexible(
-          child: SizedBox(
-            height: h * .56,
-            child: tabs != null ? TabBarView(controller: tabs, children: body) : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: body),
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Column(children: [
+                if (tabs != null && labels != null)
+                  Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: PillTabs(controller: tabs, labels: labels)),
+                Expanded(
+                  child: tabs != null
+                      ? TabBarView(controller: tabs, children: body)
+                      : ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: body),
+                ),
+              ]),
+            ),
           ),
         ),
         Divider(color: C.line, height: 1),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-          child: TextButton(
-            onPressed: () => Navigator.pop(context),
-            style: TextButton.styleFrom(backgroundColor: C.chip, foregroundColor: C.text, minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
-            child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+        Container(
+          color: C.card,
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                style: TextButton.styleFrom(backgroundColor: C.chip, foregroundColor: C.text, minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+                child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ),
           ),
         ),
       ]),

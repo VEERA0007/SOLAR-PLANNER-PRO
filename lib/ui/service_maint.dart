@@ -85,7 +85,7 @@ class _MaintenanceTabState extends State<MaintenanceTab> {
       inverterCaption = yearsLeft == null ? '${p.warranty} yrs warranty' : '$yearsLeft of ${p.warranty} yrs remaining';
     }
     final alerts = buildOmAlerts(emp ? (plant == null ? const <FleetPlant>[] : [plant]) : s.alertPlants, lat: s.site.lat, lon: s.site.lon);
-    return ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [
+    return ListView(padding: EdgeInsets.fromLTRB(14, 4, 14, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom), children: [
       // ---------------- plant card (follows the selected inverter)
       Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -405,24 +405,31 @@ class _MiniCard extends StatelessWidget {
 
 InputDecoration _dec({Widget? suffix}) => plainField(suffix: suffix);
 
-Widget _dialogShell(BuildContext context, String title, Widget body, Widget footer) => Dialog(
-      backgroundColor: C.card,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 10, 6),
-            child: Row(children: [
-              Expanded(child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-              IconButton(onPressed: () => Navigator.pop(context), icon: Icon(Icons.close, color: C.mute)),
+Widget _dialogShell(BuildContext context, String title, Widget body, Widget footer) => Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(
+        backgroundColor: C.card,
+        surfaceTintColor: Colors.transparent,
+        title: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+        leading: IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Column(children: [
+              Expanded(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 16), child: body)),
+              Container(
+                color: C.card,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Divider(color: C.line, height: 1),
+                  const SizedBox(height: 10),
+                  footer,
+                ]),
+              ),
             ]),
           ),
-          Divider(color: C.line, height: 1),
-          Flexible(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(22, 4, 22, 14), child: body)),
-          footer,
-        ]),
+        ),
       ),
     );
 
@@ -461,7 +468,7 @@ Future<DateTime?> _pick(BuildContext context, DateTime cur, {DateTime? first, Da
 // ---------------------------------------------------------- Log Maintenance
 
 Future<void> showServiceDialog(BuildContext context, AppState s, {ServiceEntry? edit, ServiceType? preset}) =>
-    showDialog(context: context, builder: (_) => _ServiceDialog(state: s, edit: edit, preset: preset ?? ServiceType.cleaning));
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => _ServiceDialog(state: s, edit: edit, preset: preset ?? ServiceType.cleaning)));
 
 class _ServiceDialog extends StatefulWidget {
   final AppState state;
@@ -478,7 +485,7 @@ class _ServiceDialogState extends State<_ServiceDialog> {
   late DateTime? nextDue = widget.edit == null ? _defaultDue(widget.preset, DateTime.now()) : widget.edit!.nextDue;
   late String level = widget.edit?.soiling ?? (type == ServiceType.cleaning ? 'moderate' : 'healthy');
   late final title = TextEditingController(text: widget.edit?.title ?? _defaultTitle(type));
-  late final gain = TextEditingController(text: widget.edit == null ? '' : widget.edit!.yieldGain.toString());
+  late final gain = TextEditingController(text: widget.edit == null || widget.edit!.yieldGain == 0 ? '' : widget.edit!.yieldGain.toString());
   late final tech = TextEditingController(text: widget.edit?.technician ?? (s.isEmployee ? (s.account?.name ?? '') : ''));
   late final cost = TextEditingController(text: widget.edit == null || widget.edit!.cost == 0 ? '' : widget.edit!.cost.round().toString());
   late final notes = TextEditingController(text: widget.edit?.notes ?? '');
@@ -512,6 +519,12 @@ class _ServiceDialogState extends State<_ServiceDialog> {
   List<String> get _levels => type == ServiceType.cleaning ? _soilLabels.keys.toList() : _statusLabels.keys.toList();
 
   void _save() {
+    final gainErr = validateNumText(gain.text, min: 0, max: 100, allowZero: true);
+    final costErr = validateNumText(cost.text, min: 0, max: 10000000, allowZero: true);
+    if (gainErr != null || costErr != null) {
+      setState(() {});
+      return;
+    }
     final e = widget.edit ??
         ServiceEntry(id: DateTime.now().microsecondsSinceEpoch.toString(), type: type, date: date, plantId: s.serviceScopeId);
     e
@@ -522,8 +535,8 @@ class _ServiceDialogState extends State<_ServiceDialog> {
       ..notes = notes.text.trim()
       ..soiling = level
       ..nextDue = nextDue
-      ..yieldGain = double.tryParse(gain.text.trim()) ?? 0
-      ..cost = double.tryParse(cost.text.trim()) ?? 0;
+      ..yieldGain = gain.text.trim().isEmpty ? 0 : double.parse(gain.text.trim())
+      ..cost = cost.text.trim().isEmpty ? 0 : double.parse(cost.text.trim());
     if (widget.edit == null) s.services.add(e);
     s.saveServices();
     Navigator.pop(context);
@@ -598,7 +611,7 @@ class _ServiceDialogState extends State<_ServiceDialog> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const FieldLabel('Est. Yield Gain (%)'),
-              TextField(controller: gain, keyboardType: const TextInputType.numberWithOptions(decimal: true), style: st, decoration: _dec()),
+              TextField(controller: gain, keyboardType: const TextInputType.numberWithOptions(decimal: true), style: st, onChanged: (_) => setState(() {}), decoration: _dec().copyWith(hintText: 'Optional (0 if none)', errorText: validateNumText(gain.text, min: 0, max: 100, allowZero: true))),
             ]),
           ),
         ]),
@@ -613,7 +626,7 @@ class _ServiceDialogState extends State<_ServiceDialog> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const FieldLabel('Service Cost (₹)'),
-              TextField(controller: cost, keyboardType: TextInputType.number, style: st, decoration: _dec()),
+              TextField(controller: cost, keyboardType: TextInputType.number, style: st, onChanged: (_) => setState(() {}), decoration: _dec().copyWith(hintText: 'Optional (0 if none)', errorText: validateNumText(cost.text, min: 0, max: 10000000, allowZero: true))),
             ]),
           ),
         ]),

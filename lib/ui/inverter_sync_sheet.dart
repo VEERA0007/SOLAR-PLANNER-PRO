@@ -15,7 +15,12 @@ import 'widgets.dart';
 ///
 /// Two ways to connect: Manufacturer website login, or API integration.
 Future<void> showInverterSyncDialog(BuildContext context, AppState s, {FleetPlant? plant}) =>
-    showDialog<void>(context: context, builder: (_) => _InverterSyncDialog(state: s, plant: plant));
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _InverterSyncDialog(state: s, plant: plant),
+      ),
+    );
 
 class _InverterSyncDialog extends StatefulWidget {
   final AppState state;
@@ -327,21 +332,25 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final h = MediaQuery.of(context).size.height;
     final snap = shown;
     final connected = isEmp ? current != null : s.inverterSnap != null;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 560, maxHeight: h * .92),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
+    return Scaffold(
+      backgroundColor: C.bg,
+      body: SafeArea(
+        child: Column(children: [
+          Container(
+            color: C.card,
+            padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
             child: Row(children: [
+              IconButton(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'Back',
+              ),
+              const SizedBox(width: 4),
               Container(
-                width: 44,
-                height: 44,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(color: C.chipSun, shape: BoxShape.circle),
                 child: Icon(Icons.electric_bolt, color: C.orange),
               ),
@@ -349,7 +358,7 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(isEmp ? (widget.plant == null ? 'Add inverter plant' : 'Inverter connection') : 'Inverter Live Sync',
-                      style: const TextStyle(fontSize: 18.5, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                   Text('Manufacturer Website Login or API Integration', style: TextStyle(color: C.mute, fontSize: 12.5)),
                 ]),
               ),
@@ -365,8 +374,12 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
             ]),
           ),
           Divider(color: C.line, height: 1),
-          Flexible(
-            child: ListView(
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
               children: [
                 Row(children: [
@@ -552,43 +565,51 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
                     ),
                   ),
               ],
+                ),
+              ),
             ),
           ),
           Divider(color: C.line, height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Row(children: [
-              Expanded(
-                flex: 4,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(
-                    backgroundColor: C.chip,
-                    foregroundColor: C.text,
-                    minimumSize: const Size.fromHeight(50),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          Container(
+            color: C.card,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Row(children: [
+                  Expanded(
+                    flex: 4,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: TextButton.styleFrom(
+                        backgroundColor: C.chip,
+                        foregroundColor: C.text,
+                        minimumSize: const Size.fromHeight(50),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      ),
+                      child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
                   ),
-                  child: const Text('Close', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 6,
-                child: FilledButton.icon(
-                  onPressed: busy ? null : _syncNow,
-                  icon: busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
-                      : const Icon(Icons.sync, size: 20),
-                  label: Text(busy ? 'Syncing...' : (connected ? 'Save & Sync Now' : 'Login & Sync Now'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(50),
-                    backgroundColor: C.orange,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 6,
+                    child: FilledButton.icon(
+                      onPressed: busy ? null : _syncNow,
+                      icon: busy
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+                          : const Icon(Icons.sync, size: 20),
+                      label: Text(busy ? 'Syncing...' : (connected ? 'Save & Sync Now' : 'Login & Sync Now'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                        backgroundColor: C.orange,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                      ),
+                    ),
                   ),
-                ),
+                ]),
               ),
-            ]),
+            ),
           ),
         ]),
       ),
