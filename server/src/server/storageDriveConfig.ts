@@ -46,7 +46,7 @@ interface PersistedStorageSelection {
   updatedAtIso: string;
 }
 
-const DEFAULT_DATA_DIR = path.resolve(process.cwd(), '..', 'SolarPlantProData');
+const DEFAULT_DATA_DIR = path.resolve(process.cwd(), 'data');
 const CONFIG_DIR = path.resolve(process.cwd(), 'data');
 const SELECTION_CONFIG_FILE = path.resolve(CONFIG_DIR, '.solar-storage-drive.json');
 const MAX_SNAPSHOTS = 30;
@@ -172,8 +172,8 @@ function detectWindowsExtraDrives(): { label: string; resolvedPath: string }[] {
     try {
       if (fs.existsSync(root)) {
         detected.push({
-          label: `Drive ${letter}:\\ (SolarPlantProData)`,
-          resolvedPath: path.join(root, 'SolarPlantProData'),
+          label: `Drive ${letter}:\\ (SolarPlantData)`,
+          resolvedPath: path.join(root, 'SolarPlantData'),
         });
       }
     } catch {
@@ -386,6 +386,73 @@ export function writeJsonAtomicWithMirror(
   return { mirrored };
 }
 
+export function readBufferFromActiveDrive(safeFileName: string): {
+  buffer: Buffer;
+  filePath: string;
+  mtimeIso: string;
+  sizeBytes: number;
+} | null {
+  const primaryDir = getActiveDataDir();
+  const primaryFile = resolveConfinedFilePath(primaryDir, safeFileName);
+  if (fs.existsSync(primaryFile)) {
+    const stat = fs.statSync(primaryFile);
+    return {
+      buffer: fs.readFileSync(primaryFile),
+      filePath: primaryFile,
+      mtimeIso: stat.mtime.toISOString(),
+      sizeBytes: stat.size,
+    };
+  }
+  if (primaryDir !== DEFAULT_DATA_DIR) {
+    const fallbackFile = resolveConfinedFilePath(DEFAULT_DATA_DIR, safeFileName);
+    if (fs.existsSync(fallbackFile)) {
+      const stat = fs.statSync(fallbackFile);
+      return {
+        buffer: fs.readFileSync(fallbackFile),
+        filePath: fallbackFile,
+        mtimeIso: stat.mtime.toISOString(),
+        sizeBytes: stat.size,
+      };
+    }
+  }
+  return null;
+}
+
+export function writeBufferAtomicWithMirror(
+  safeFileName: string,
+  content: Buffer
+): { filePath: string; sizeBytes: number; mirrored: boolean } {
+  const { primary, mirror } = resolveActiveDrives();
+
+  fs.mkdirSync(primary.resolvedPath, { recursive: true });
+  const targetFile = resolveConfinedFilePath(primary.resolvedPath, safeFileName);
+  const tempFile = resolveConfinedFilePath(
+    primary.resolvedPath,
+    `${safeFileName}.${process.pid}.${Date.now()}.tmp`
+  );
+  fs.writeFileSync(tempFile, content);
+  fs.renameSync(tempFile, targetFile);
+
+  let mirrored = false;
+  if (mirror && mirror.resolvedPath !== primary.resolvedPath) {
+    try {
+      fs.mkdirSync(mirror.resolvedPath, { recursive: true });
+      const mirrorTarget = resolveConfinedFilePath(mirror.resolvedPath, safeFileName);
+      const mirrorTemp = resolveConfinedFilePath(
+        mirror.resolvedPath,
+        `${safeFileName}.${process.pid}.${Date.now()}.tmp`
+      );
+      fs.writeFileSync(mirrorTemp, content);
+      fs.renameSync(mirrorTemp, mirrorTarget);
+      mirrored = true;
+    } catch (err) {
+      console.warn('[StorageDrive] Mirror binary write skipped:', err);
+    }
+  }
+
+  return { filePath: targetFile, sizeBytes: content.length, mirrored };
+}
+
 export function listDriveSnapshots(): DriveSnapshotSummary[] {
   const { primary, mirror } = resolveActiveDrives();
   const snapDir = path.resolve(primary.resolvedPath, 'snapshots');
@@ -526,7 +593,14 @@ export function selectApprovedStorageDrives(params: {
     params.migrateExistingFiles !== false &&
     nextPrimaryOpt.resolvedPath !== before.primary.resolvedPath
   ) {
-    const coreFiles = ['local-solar-directory.json', 'local-solar-operations.json'];
+    const coreFiles = [
+      'local-solar-directory.json',
+      'local-solar-operations.json',
+      'local-inverter-vault.json',
+      'inverters.xlsx',
+      'customers.xlsx',
+      'employees.xlsx',
+    ];
     for (const fileName of coreFiles) {
       const src = resolveConfinedFilePath(before.primary.resolvedPath, fileName);
       const dst = resolveConfinedFilePath(nextPrimaryOpt.resolvedPath, fileName);

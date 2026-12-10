@@ -2821,12 +2821,20 @@ async function syncSungrowPortal(params: PortalSyncParams): Promise<CloudInverte
 }
 
 // ============================================================================
-// 6. POLYCAB SOLAR MONITORING (https://pv.polycabmonitoring.com/dist/#/login/index)
+// 6. POLYCAB SOLAR MONITORING
+//    Web UI: https://pv.polycabmonitoring.com/dist/#/login/index
+//    Monitoring API: https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php/Senergytec/web/v2
+//    Operation/OSS (Installer) API: https://pro.polycabmonitoring.com/API/CodeIgniter/index.php
 // ============================================================================
-const POLYCAB_API_BASE =
-  'https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php/Senergytec/web/v2';
+const POLYCAB_PV_ROOT =
+  'https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php';
+const POLYCAB_PRO_ROOT =
+  'https://pro.polycabmonitoring.com/API/CodeIgniter/index.php';
+const POLYCAB_API_BASE = `${POLYCAB_PV_ROOT}/Senergytec/web/v2`;
 const POLYCAB_SIGN_KEY = '05469137076236813460585715952089';
 const POLYCAB_SIGN_IV = '5161557162012237';
+const POLYCAB_PWD_KEY = '5587391672468425';
+const POLYCAB_PWD_IV = '7915378420485316';
 
 function polycabSignPayload(payload: Record<string, unknown>): string {
   const keys = Object.keys(payload)
@@ -2851,83 +2859,82 @@ function polycabSignPayload(payload: Record<string, unknown>): string {
   return cipher.update(raw, 'utf8', 'base64') + cipher.final('base64');
 }
 
-async function polycabPost(
-  path: string,
+function polycabDecryptMemberPwd(encrypted: string): string | null {
+  try {
+    const decipher = crypto.createDecipheriv(
+      'aes-128-cbc',
+      Buffer.from(POLYCAB_PWD_KEY, 'utf8'),
+      Buffer.from(POLYCAB_PWD_IV, 'utf8')
+    );
+    const b64Str = decipher.update(encrypted, 'base64', 'utf8') + decipher.final('utf8');
+    const jsonText = Buffer.from(b64Str, 'base64').toString('utf8');
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    return typeof parsed?.password === 'string' ? parsed.password : null;
+  } catch {
+    return null;
+  }
+}
+
+async function polycabPostUrl(
+  fullUrl: string,
   payload: Record<string, unknown>,
-  token = ''
-): Promise<Record<string, unknown> | null> {
+  token = '',
+  originHost: 'pv' | 'pro' = 'pv',
+  timeoutMs = 8_000
+): Promise<unknown> {
   const signedBody = { sign: polycabSignPayload(payload), ...payload };
+  const origin =
+    originHost === 'pro' ? 'https://pro.polycabmonitoring.com' : 'https://pv.polycabmonitoring.com';
+  const referer =
+    originHost === 'pro'
+      ? 'https://pro.polycabmonitoring.com/'
+      : 'https://pv.polycabmonitoring.com/dist/';
   const resp = await portalFetch(
-    `${POLYCAB_API_BASE}${path}`,
+    fullUrl,
     {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': 'application/json; charset=utf-8',
         Authorization: token,
-        Origin: 'https://pv.polycabmonitoring.com',
-        Referer: 'https://pv.polycabmonitoring.com/dist/',
+        Origin: origin,
+        Referer: referer,
       },
       body: JSON.stringify(signedBody),
     },
-    12_000
+    timeoutMs
   );
   if (!resp.ok) return null;
-  const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-  return json && typeof json === 'object' ? json : null;
+  return resp.json().catch(() => null);
+}
+
+async function polycabPost(
+  path: string,
+  payload: Record<string, unknown>,
+  token = '',
+  apiBase = POLYCAB_API_BASE,
+  originHost: 'pv' | 'pro' = 'pv',
+  timeoutMs = 8_000
+): Promise<Record<string, unknown> | null> {
+  const json = await polycabPostUrl(`${apiBase}${path}`, payload, token, originHost, timeoutMs);
+  return json && typeof json === 'object' && !Array.isArray(json)
+    ? (json as Record<string, unknown>)
+    : null;
+}
+
+interface PolycabGroupEntry {
+  group: Record<string, unknown>;
+  memberAutoId: string;
+  token: string;
+  apiBase: string;
+  originHost: 'pv' | 'pro';
+  ownerLabel?: string;
 }
 
 async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverterSyncResponse> {
   const username = params.username.trim();
   const password = params.password.replace(/\\/, '');
-
-  const loginJson = await polycabPost('/Inverterapi/UserLogin_v1', {
-    MemberID: username,
-    Password: password,
-    type: '1',
-  });
-
-  if (!loginJson || String(loginJson.status || '').toLowerCase() !== 'ok') {
-    const errMsg = pickStr(loginJson, ['message', 'msg', 'error']);
-    return {
-      ok: false,
-      brand: 'polycab',
-      providerName: 'Polycab Solar Monitoring',
-      error:
-        errMsg ||
-        'Polycab Solar Monitoring login failed. Verify your pv.polycabmonitoring.com username and password.',
-    };
-  }
-
-  const token = pickStr(loginJson, ['token']) || '';
-  const memberAutoId = pickStr(loginJson, ['MemberAutoID', 'memberAutoId', 'AutoID', 'id']) || '';
-  if (!token || !memberAutoId) {
-    return {
-      ok: false,
-      brand: 'polycab',
-      providerName: 'Polycab Solar Monitoring',
-      error: 'Signed in to Polycab Solar Monitoring, but session token was missing.',
-    };
-  }
-
-  const groupListJson = await polycabPost(
-    '/Inverterapi/GroupList',
-    { MemberAutoID: memberAutoId, inputValue: '' },
-    token
-  );
-  const rawGroups = Array.isArray(groupListJson?.AllGroupList)
-    ? (groupListJson.AllGroupList as Array<Record<string, unknown>>)
-    : [];
-
-  const groups = rawGroups.filter((g) => g && g.view !== false).slice(0, 50);
-  const fallbackGroups = groups.length > 0 ? groups : rawGroups.slice(0, 50);
-
-  // Build full list of ALL connected Polycab plants (with live telemetry from GroupList!)
-  const discovered: DiscoveredCloudPlant[] = [];
-  let chosenGroup: Record<string, unknown> | null = null;
-  let chosenGroupInverters: Array<Record<string, unknown>> = [];
-  let matchedInvSn = params.inverterSerial;
-  let matchedLogSn = params.loggerSerial;
-  let serialMatchVerified = false;
+  const deadlineMs = Date.now() + 18_000;
+  const hasTimeBudget = () => Date.now() < deadlineMs;
 
   const parseStatusFromGroup = (g: Record<string, unknown>): string => {
     const st = (g.InverterStatus as Record<string, unknown>) || {};
@@ -2938,67 +2945,393 @@ async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverte
     return (numVal(g.CurrPac) ?? 0) > 0 ? 'Online' : 'Offline';
   };
 
-  for (const g of fallbackGroups) {
-    const gid = pickStr(g, ['GroupAutoID', 'AutoId', 'AutoID', 'id']) || '';
+  let authModeLabel: 'monitoring' | 'operation_oss' = 'monitoring';
+  let primaryToken = '';
+  let primaryMemberAutoId = '';
+  let activeApiBase = POLYCAB_API_BASE;
+  let activeOrigin: 'pv' | 'pro' = 'pv';
+  let lastErrorMsg = '';
+  const allGroupEntries: PolycabGroupEntry[] = [];
+  const seenGroupIds = new Set<string>();
+
+  const ingestGroups = (
+    rawGroups: Array<Record<string, unknown>>,
+    memberAutoId: string,
+    token: string,
+    apiBase: string,
+    originHost: 'pv' | 'pro',
+    ownerLabel?: string
+  ) => {
+    const visible = rawGroups.filter((g) => g && g.view !== false);
+    const list = visible.length > 0 ? visible : rawGroups;
+    for (const g of list) {
+      if (!g || typeof g !== 'object') continue;
+      const gid = pickStr(g, ['AutoID', 'GroupAutoID', 'AutoId', 'id']) || '';
+      if (!gid || seenGroupIds.has(gid)) continue;
+      seenGroupIds.add(gid);
+      allGroupEntries.push({ group: g, memberAutoId, token, apiBase, originHost, ownerLabel });
+      if (allGroupEntries.length >= 50) break;
+    }
+  };
+
+  // Run Tab 1 (Monitoring) & Tab 2 (Operation/Installer OSS) logins in parallel for fast response (~0.7s)
+  const [monV1Res, monV0Res, ossProRes, ossPvRes] = await Promise.all([
+    polycabPost('/Inverterapi/UserLogin_v1', {
+      MemberID: username,
+      Password: password,
+      type: '1',
+    }).catch(() => null),
+    polycabPost('/Inverterapi/UserLogin', {
+      MemberID: username,
+      Password: password,
+      remember: false,
+      type: '1',
+    }).catch(() => null),
+    polycabPostUrl(
+      `${POLYCAB_PRO_ROOT}/v2/operationAes256/login`,
+      { MemberID: username, PassWord: password },
+      '',
+      'pro'
+    ).catch(() => null),
+    polycabPostUrl(
+      `${POLYCAB_PV_ROOT}/v2/operationAes256/login`,
+      { MemberID: username, PassWord: password },
+      '',
+      'pv'
+    ).catch(() => null),
+  ]);
+
+  const loginJson =
+    monV1Res && String(monV1Res.status || '').toLowerCase() === 'ok'
+      ? monV1Res
+      : monV0Res && String(monV0Res.status || '').toLowerCase() === 'ok'
+        ? monV0Res
+        : null;
+
+  if (!loginJson) {
+    lastErrorMsg =
+      pickStr(monV1Res, ['message', 'msg', 'error']) ||
+      pickStr(monV0Res, ['message', 'msg', 'error']) ||
+      '';
+  }
+
+  if (loginJson) {
+    primaryToken = pickStr(loginJson, ['token']) || '';
+    primaryMemberAutoId = pickStr(loginJson, ['MemberAutoID', 'memberAutoId', 'AutoID', 'id']) || '';
+    if (primaryToken && primaryMemberAutoId) {
+      const [groupListJson, subMembersJson] = await Promise.all([
+        polycabPost(
+          '/Inverterapi/GroupList',
+          { MemberAutoID: primaryMemberAutoId, inputValue: '' },
+          primaryToken
+        ).catch(() => null),
+        polycabPost(
+          '/Inverterapi/getAllAllMember',
+          { MemberAutoID: primaryMemberAutoId },
+          primaryToken
+        ).catch(() => null),
+      ]);
+
+      const rawGroups = Array.isArray(groupListJson?.AllGroupList)
+        ? (groupListJson.AllGroupList as Array<Record<string, unknown>>)
+        : [];
+      ingestGroups(rawGroups, primaryMemberAutoId, primaryToken, POLYCAB_API_BASE, 'pv');
+
+      // Inspect sub-members in parallel batches of 6 (with deadline guard)
+      const subRows = Array.isArray(subMembersJson?.data)
+        ? (subMembersJson.data as Array<Record<string, unknown>>)
+        : [];
+      const uniqueSubs = subRows
+        .filter((s) => {
+          const sid = pickStr(s, ['AutoID', 'MemberAutoID', 'id']);
+          return Boolean(sid && sid !== primaryMemberAutoId);
+        })
+        .slice(0, 18);
+
+      for (let i = 0; i < uniqueSubs.length && allGroupEntries.length < 50 && hasTimeBudget(); i += 6) {
+        const batch = uniqueSubs.slice(i, i + 6);
+        const batchResults = await Promise.all(
+          batch.map(async (sub) => {
+            const subId = pickStr(sub, ['AutoID', 'MemberAutoID', 'id']) || '';
+            const sg = await polycabPost(
+              '/Inverterapi/GroupList',
+              { MemberAutoID: subId, inputValue: '' },
+              primaryToken,
+              POLYCAB_API_BASE,
+              'pv',
+              6_000
+            ).catch(() => null);
+            return { subId, owner: pickStr(sub, ['MemberID']), sg };
+          })
+        );
+        for (const r of batchResults) {
+          const subGroups = Array.isArray(r.sg?.AllGroupList)
+            ? (r.sg.AllGroupList as Array<Record<string, unknown>>)
+            : [];
+          ingestGroups(subGroups, r.subId, primaryToken, POLYCAB_API_BASE, 'pv', r.owner);
+        }
+      }
+    }
+  } else {
+    // Tab 2: Operation / Installer (OSS) Login -> pro.polycabmonitoring.com
+    const ossProObj =
+      ossProRes && typeof ossProRes === 'object' && !Array.isArray(ossProRes)
+        ? (ossProRes as Record<string, unknown>)
+        : null;
+    const ossPvObj =
+      ossPvRes && typeof ossPvRes === 'object' && !Array.isArray(ossPvRes)
+        ? (ossPvRes as Record<string, unknown>)
+        : null;
+
+    let ossToken = '';
+    let ossRoot = POLYCAB_PRO_ROOT;
+    let ossOrigin: 'pro' | 'pv' = 'pro';
+
+    if (ossProObj && String(ossProObj.status || '').toLowerCase() === 'success' && pickStr(ossProObj, ['token'])) {
+      ossToken = pickStr(ossProObj, ['token']) || '';
+      ossRoot = POLYCAB_PRO_ROOT;
+      ossOrigin = 'pro';
+    } else if (ossPvObj && String(ossPvObj.status || '').toLowerCase() === 'success' && pickStr(ossPvObj, ['token'])) {
+      ossToken = pickStr(ossPvObj, ['token']) || '';
+      ossRoot = POLYCAB_PV_ROOT;
+      ossOrigin = 'pv';
+    }
+
+    if (!ossToken) {
+      return {
+        ok: false,
+        brand: 'polycab',
+        providerName: 'Polycab Solar Monitoring',
+        error:
+          lastErrorMsg ||
+          'Polycab Solar Monitoring login failed on both Monitoring (pv.polycabmonitoring.com) and Operation/Installer (pro.polycabmonitoring.com). Verify your MemberID/username and password.',
+      };
+    }
+
+    authModeLabel = 'operation_oss';
+    primaryToken = ossToken;
+    activeApiBase = `${ossRoot}/Senergytec/web/v2`;
+    activeOrigin = ossOrigin;
+
+    // Fetch pages 1 & 2 of terminal customer monitor users in parallel
+    const nowStamp = toIstStamp();
+    const nowTime = new Date().toTimeString().slice(0, 8);
+    const pageResponses = await Promise.all(
+      [1, 2].map((page) =>
+        polycabPostUrl(
+          `${ossRoot}/v2/operationAes256/terminaluserinfo`,
+          {
+            MemberID: username,
+            OperationName: '',
+            Page: page,
+            Search: '',
+            inDate: nowStamp.dateKey,
+            inTime: nowTime,
+            status: 0,
+            GoodsID: '',
+            InstallDate: '',
+          },
+          ossToken,
+          ossOrigin,
+          7_000
+        ).catch(() => null)
+      )
+    );
+
+    const terminalUsers: Array<Record<string, unknown>> = [];
+    const seenMemberIds = new Set<string>();
+    for (const pageData of pageResponses) {
+      const rows = Array.isArray(pageData)
+        ? (pageData as Array<Record<string, unknown>>)
+        : pageData &&
+            typeof pageData === 'object' &&
+            Array.isArray((pageData as Record<string, unknown>).data)
+          ? ((pageData as Record<string, unknown>).data as Array<Record<string, unknown>>)
+          : [];
+      for (const r of rows) {
+        const mid = pickStr(r, ['MemberID', 'memberId', 'MemberAutoID', 'AutoID']);
+        if (mid && !seenMemberIds.has(mid)) {
+          seenMemberIds.add(mid);
+          terminalUsers.push(r);
+        }
+      }
+    }
+
+    // Resolve each customer's plants in parallel batches of 6 (with 18s total budget!)
+    const senergyBase = `${ossRoot}/Senergytec/web/v2`;
+    const cappedUsers = terminalUsers.slice(0, 18);
+    for (let i = 0; i < cappedUsers.length && allGroupEntries.length < 50 && hasTimeBudget(); i += 6) {
+      const batch = cappedUsers.slice(i, i + 6);
+      const batchOut = await Promise.all(
+        batch.map(async (userRow) => {
+          const custMemberId = pickStr(userRow, ['MemberID', 'memberId']);
+          let custAutoId = pickStr(userRow, ['MemberAutoID', 'AutoID', 'memberAutoId']) || '';
+          let custToken = ossToken;
+
+          if (!custAutoId && custMemberId) {
+            try {
+              const encRaw = await polycabPostUrl(
+                `${senergyBase}/Inverterapi/getEncryptPWD`,
+                { MemberID: custMemberId },
+                ossToken,
+                ossOrigin,
+                5_500
+              );
+              const encStr =
+                typeof encRaw === 'string'
+                  ? encRaw
+                  : encRaw && typeof encRaw === 'object'
+                    ? pickStr(encRaw as Record<string, unknown>, ['data', 'password', 'pwd']) || ''
+                    : '';
+              const decryptedPwd = encStr ? polycabDecryptMemberPwd(encStr) : null;
+              if (decryptedPwd !== null) {
+                const custLogin = await polycabPost(
+                  '/Inverterapi/UserLogin',
+                  {
+                    MemberID: custMemberId,
+                    Password: decryptedPwd,
+                    remember: false,
+                    type: '1',
+                  },
+                  ossToken,
+                  senergyBase,
+                  ossOrigin,
+                  5_500
+                );
+                if (custLogin) {
+                  custAutoId = pickStr(custLogin, ['MemberAutoID', 'AutoID']) || '';
+                  custToken = pickStr(custLogin, ['token']) || ossToken;
+                }
+              }
+            } catch {
+              return null;
+            }
+          }
+
+          if (!custAutoId) return null;
+          const gRes = await polycabPost(
+            '/Inverterapi/GroupList',
+            { MemberAutoID: custAutoId, inputValue: '' },
+            custToken,
+            senergyBase,
+            ossOrigin,
+            6_000
+          ).catch(() => null);
+          const rawGroups = Array.isArray(gRes?.AllGroupList)
+            ? (gRes.AllGroupList as Array<Record<string, unknown>>)
+            : [];
+          return { custAutoId, custToken, custMemberId, rawGroups };
+        })
+      );
+
+      for (const item of batchOut) {
+        if (!item) continue;
+        if (!primaryMemberAutoId) primaryMemberAutoId = item.custAutoId;
+        ingestGroups(
+          item.rawGroups,
+          item.custAutoId,
+          item.custToken,
+          senergyBase,
+          ossOrigin,
+          item.custMemberId
+        );
+      }
+    }
+  }
+
+  if (!primaryToken) {
+    return {
+      ok: false,
+      brand: 'polycab',
+      providerName: 'Polycab Solar Monitoring',
+      error: 'Signed in to Polycab Solar Monitoring, but session token was missing.',
+    };
+  }
+
+  // Build full list of ALL connected Polycab plants directly from GroupList (instant, no wasted N+1 calls!)
+  const discovered: DiscoveredCloudPlant[] = [];
+  let chosenEntry: PolycabGroupEntry | null = null;
+  let chosenGroupInverters: Array<Record<string, unknown>> = [];
+  let matchedInvSn = params.inverterSerial;
+  let matchedLogSn = params.loggerSerial;
+  let serialMatchVerified = false;
+
+  const needsSerialScan = Boolean(params.inverterSerial || params.loggerSerial);
+
+  // Only inspect GroupDetailList across plants when serial matching was explicitly requested
+  const devicesByGroupId = new Map<string, Array<Record<string, unknown>>>();
+  if (needsSerialScan && allGroupEntries.length > 0 && hasTimeBudget()) {
+    const scanTargets = allGroupEntries.slice(0, 12);
+    for (let i = 0; i < scanTargets.length && hasTimeBudget(); i += 6) {
+      const batch = scanTargets.slice(i, i + 6);
+      const resList = await Promise.all(
+        batch.map(async (entry) => {
+          const gid = pickStr(entry.group, ['AutoID', 'GroupAutoID', 'AutoId', 'id']) || '';
+          if (!gid) return null;
+          const devListJson = await polycabPost(
+            '/Inverterapi/GroupDetailList',
+            { MemberAutoID: entry.memberAutoId, GroupAutoID: gid },
+            entry.token,
+            entry.apiBase,
+            entry.originHost,
+            5_500
+          ).catch(() => null);
+          const invList = Array.isArray(devListJson?.AllInverterList)
+            ? (devListJson.AllInverterList as Array<Record<string, unknown>>)
+            : [];
+          return { gid, invList };
+        })
+      );
+      for (const r of resList) {
+        if (r) devicesByGroupId.set(r.gid, r.invList);
+      }
+    }
+  }
+
+  for (const entry of allGroupEntries) {
+    const g = entry.group;
+    const gid = pickStr(g, ['AutoID', 'GroupAutoID', 'AutoId', 'id']) || '';
     if (!gid) continue;
     const pacW = pickNum(g, ['CurrPac', 'pac']) ?? 0;
     const eTodayWh = pickNum(g, ['EToday', 'eToday']);
     const eTotalWh = pickNum(g, ['ETotal', 'eTotal']);
     const kwp = pickNum(g, ['GoodsKWP', 'kwp', 'capacity']);
-    const plantName =
+    const rawPlantName =
       pickStr(g, ['GoodsTypeName', 'GroupName', 'name']) || `Polycab Plant ${gid}`;
+    const plantName =
+      entry.ownerLabel && !rawPlantName.toLowerCase().includes(entry.ownerLabel.toLowerCase())
+        ? `${rawPlantName} (${entry.ownerLabel})`
+        : rawPlantName;
     const address = pickStr(g, ['Address', 'address']);
     const status = parseStatusFromGroup(g);
 
-    // Fetch devices for matching or when small fleet / chosen plant
-    let gInvSn: string | undefined;
-    let gModel: string | undefined;
-    const shouldInspectDevices =
-      Boolean(params.stationId && params.stationId === gid) ||
-      Boolean(params.inverterSerial || params.loggerSerial) ||
-      fallbackGroups.length <= 12;
+    const invList = devicesByGroupId.get(gid) || [];
+    const gInvSn = invList.length > 0 ? pickStr(invList[0], ['GoodsID', 'InverterSN', 'sn']) : undefined;
+    const gModel = invList.length > 0 ? pickStr(invList[0], ['ModelName', 'GoodsName', 'model']) : undefined;
 
-    if (shouldInspectDevices) {
-      try {
-        const devListJson = await polycabPost(
-          '/Inverterapi/GroupDetailList',
-          { MemberAutoID: memberAutoId, GroupAutoID: gid },
-          token
+    if (invList.length > 0 && needsSerialScan) {
+      const matchedDev = invList.find((inv) => {
+        const sn = pickStr(inv, ['GoodsID', 'InverterSN', 'sn']);
+        const log = pickStr(inv, ['DataLogger', 'LoggerSN', 'WifiSN']);
+        return (
+          (params.inverterSerial && serialsMatch(params.inverterSerial, sn)) ||
+          (params.loggerSerial &&
+            (serialsMatch(params.loggerSerial, log) || serialsMatch(params.loggerSerial, sn)))
         );
-        const invList = Array.isArray(devListJson?.AllInverterList)
-          ? (devListJson.AllInverterList as Array<Record<string, unknown>>)
-          : [];
-        if (invList.length > 0) {
-          gInvSn = pickStr(invList[0], ['GoodsID', 'InverterSN', 'sn']);
-          gModel = pickStr(invList[0], ['ModelName', 'GoodsName', 'model']);
-        }
-        const matchedDev = invList.find((inv) => {
-          const sn = pickStr(inv, ['GoodsID', 'InverterSN', 'sn']);
-          const log = pickStr(inv, ['DataLogger', 'LoggerSN', 'WifiSN']);
-          return (
-            (params.inverterSerial && serialsMatch(params.inverterSerial, sn)) ||
-            (params.loggerSerial &&
-              (serialsMatch(params.loggerSerial, log) || serialsMatch(params.loggerSerial, sn)))
-          );
-        });
-        if (matchedDev) {
-          chosenGroup = g;
-          chosenGroupInverters = invList;
-          matchedInvSn = pickStr(matchedDev, ['GoodsID', 'InverterSN', 'sn']) || matchedInvSn;
-          matchedLogSn = pickStr(matchedDev, ['DataLogger', 'LoggerSN', 'WifiSN']) || matchedLogSn;
-          serialMatchVerified = true;
-        } else if (params.stationId && params.stationId === gid) {
-          chosenGroup = g;
-          chosenGroupInverters = invList;
-          matchedInvSn = gInvSn || matchedInvSn;
-        } else if (!chosenGroup) {
-          chosenGroup = g;
-          chosenGroupInverters = invList;
-          matchedInvSn = gInvSn || matchedInvSn;
-        }
-      } catch {
-        // Continue
+      });
+      if (matchedDev) {
+        chosenEntry = entry;
+        chosenGroupInverters = invList;
+        matchedInvSn = pickStr(matchedDev, ['GoodsID', 'InverterSN', 'sn']) || matchedInvSn;
+        matchedLogSn = pickStr(matchedDev, ['DataLogger', 'LoggerSN', 'WifiSN']) || matchedLogSn;
+        serialMatchVerified = true;
       }
+    }
+
+    if (params.stationId && params.stationId === gid) {
+      chosenEntry = entry;
+      if (invList.length > 0) chosenGroupInverters = invList;
+      matchedInvSn = gInvSn || matchedInvSn;
     }
 
     discovered.push({
@@ -3016,11 +3349,13 @@ async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverte
   }
 
   // Fallback: if no plant groups exist, query standalone member inverters via getAllMemberInverter
-  if (discovered.length === 0) {
+  if (discovered.length === 0 && primaryMemberAutoId) {
     const allInvJson = await polycabPost(
       '/Inverterapi/getAllMemberInverter',
-      { AutoId: '', MemberAutoID: memberAutoId },
-      token
+      { AutoId: '', MemberAutoID: primaryMemberAutoId },
+      primaryToken,
+      activeApiBase,
+      activeOrigin
     );
     const invs = Array.isArray(allInvJson?.inverterlist)
       ? (allInvJson.inverterlist as Array<Record<string, unknown>>)
@@ -3049,6 +3384,15 @@ async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverte
     }
   }
 
+  if (discovered.length === 0) {
+    return {
+      ok: false,
+      brand: 'polycab',
+      providerName: 'Polycab Solar Monitoring',
+      error: 'Signed in to Polycab Solar Monitoring, but no plants or inverters were found under this account.',
+    };
+  }
+
   if (
     !params.stationId &&
     !serialMatchVerified &&
@@ -3067,34 +3411,43 @@ async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverte
     };
   }
 
-  if (!chosenGroup && fallbackGroups.length > 0) {
-    chosenGroup =
+  if (!chosenEntry && allGroupEntries.length > 0) {
+    chosenEntry =
       (params.stationId
-        ? fallbackGroups.find(
-            (g) => pickStr(g, ['GroupAutoID', 'AutoId', 'AutoID', 'id']) === params.stationId
+        ? allGroupEntries.find(
+            (e) => pickStr(e.group, ['AutoID', 'GroupAutoID', 'AutoId', 'id']) === params.stationId
           )
-        : undefined) || fallbackGroups[0];
+        : undefined) || allGroupEntries[0];
   }
 
+  const chosenGroup = chosenEntry?.group || null;
   const chosenId =
-    pickStr(chosenGroup, ['GroupAutoID', 'AutoId', 'AutoID', 'id']) ||
+    pickStr(chosenGroup, ['AutoID', 'GroupAutoID', 'AutoId', 'id']) ||
     discovered[0]?.stationId ||
     '';
+  const detailMemberId = chosenEntry?.memberAutoId || primaryMemberAutoId;
+  const detailToken = chosenEntry?.token || primaryToken;
+  const detailApiBase = chosenEntry?.apiBase || activeApiBase;
+  const detailOrigin = chosenEntry?.originHost || activeOrigin;
 
-  // Fetch detailed GroupDetailInfo & GroupDetailList for the selected plant
+  // Fetch detailed GroupDetailInfo (NOTE: exact key is GroupAutoId with lowercase d!) & GroupDetailList
   let detailInfo: Record<string, unknown> = {};
-  if (chosenId) {
+  if (chosenId && detailMemberId) {
     const [infoRes, listRes] = await Promise.all([
       polycabPost(
         '/Inverterapi/GroupDetailInfo',
-        { GroupAutoID: chosenId, MemberAutoID: memberAutoId },
-        token
+        { MemberAutoID: detailMemberId, GroupAutoId: chosenId },
+        detailToken,
+        detailApiBase,
+        detailOrigin
       ).catch(() => null),
       chosenGroupInverters.length === 0
         ? polycabPost(
             '/Inverterapi/GroupDetailList',
-            { MemberAutoID: memberAutoId, GroupAutoID: chosenId },
-            token
+            { MemberAutoID: detailMemberId, GroupAutoID: chosenId },
+            detailToken,
+            detailApiBase,
+            detailOrigin
           ).catch(() => null)
         : Promise.resolve(null),
     ]);
@@ -3131,8 +3484,8 @@ async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverte
     matchedInvSn || pickStr(primaryInv, ['GoodsID', 'InverterSN', 'sn']) || undefined;
   const finalModel = pickStr(primaryInv, ['ModelName', 'GoodsName', 'model']);
   const plantName =
-    pickStr(chosenGroup, ['GoodsTypeName', 'GroupName', 'name']) ||
     discovered.find((d) => d.stationId === chosenId)?.plantName ||
+    pickStr(chosenGroup, ['GoodsTypeName', 'GroupName', 'name']) ||
     'Polycab Solar Plant';
   const statusText = chosenGroup ? parseStatusFromGroup(chosenGroup) : pacW > 0 ? 'Online' : 'Offline';
 
@@ -3151,7 +3504,8 @@ async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverte
     matchedLoggerSerial: matchedLogSn,
     serialMatchVerified,
     monthGenKwh: eMonthWh !== undefined ? round2(Math.max(0, eMonthWh / 1000)) : undefined,
-    portalRegion: 'pv.polycabmonitoring.com',
+    portalRegion:
+      authModeLabel === 'operation_oss' ? 'pro.polycabmonitoring.com' : 'pv.polycabmonitoring.com',
   });
 
   return {
@@ -3159,7 +3513,10 @@ async function syncPolycabPortal(params: PortalSyncParams): Promise<CloudInverte
     brand: 'polycab',
     detectedBrand: 'polycab',
     providerName: 'Polycab Solar Monitoring',
-    detectedFormat: 'polycab_senergytec_cloud',
+    detectedFormat:
+      authModeLabel === 'operation_oss'
+        ? 'polycab_senergytec_oss_cloud'
+        : 'polycab_senergytec_cloud',
     detectedStationId: chosenId,
     detectedPlantName: plantName,
     detectedInverterSerial: finalInvSn,
@@ -3235,6 +3592,21 @@ async function runSinglePortalAdapter(
     case 'polycab':
       return syncPolycabPortal(params);
   }
+}
+
+export async function runCloudPortalAdapter(
+  brand: string,
+  params: PortalSyncParams
+): Promise<CloudInverterSyncResponse> {
+  const normalized = String(brand || 'soliscloud').trim().toLowerCase() as CloudPortalBrand;
+  if (!CLOUD_PORTAL_BRANDS.includes(normalized)) {
+    return {
+      ok: false,
+      brand: 'soliscloud',
+      error: `Brand "${brand}" does not use manufacturer cloud portal login.`,
+    };
+  }
+  return runSinglePortalAdapter(normalized, params);
 }
 
 // ============================================================================

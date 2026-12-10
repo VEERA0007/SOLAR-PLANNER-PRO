@@ -395,7 +395,14 @@ class UscCaptchaRequired extends UscException {
 abstract class UscSource {
   /// Throws [UscException] with a readable message when data can't be fetched.
   /// [captchaId] comes back from a captcha challenge; send it with the typed [captcha].
-  Future<UscRecord> fetch({required String usc, required UscDiscom discom, String? captcha, String? captchaId});
+  Future<UscRecord> fetch({
+    required String usc,
+    required UscDiscom discom,
+    String? captcha,
+    String? captchaId,
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
+  });
 
   /// True when this DISCOM needs the user to type the captcha shown by the portal.
   bool needsCaptcha(UscDiscom discom);
@@ -409,7 +416,14 @@ class UnconfiguredUscSource implements UscSource {
   bool needsCaptcha(UscDiscom discom) => true;
 
   @override
-  Future<UscRecord> fetch({required String usc, required UscDiscom discom, String? captcha, String? captchaId}) async {
+  Future<UscRecord> fetch({
+    required String usc,
+    required UscDiscom discom,
+    String? captcha,
+    String? captchaId,
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
+  }) async {
     throw UscException('${discom.code} lookup is not connected yet. No bill data was shown.');
   }
 }

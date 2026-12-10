@@ -32,6 +32,95 @@ class CredStore {
   }
 }
 
+/// Location & Customer Account information synced from the server's inverters.xlsx & customers.xlsx.
+class ServerPlantAccountInfo {
+  final String customerMobile;
+  final String customerName;
+  final String customerEmail;
+  final String locationAddress;
+  final String city;
+  final String state;
+  final double? latitude;
+  final double? longitude;
+  final String discomName;
+  final String consumerNumber;
+  final String tariffCategory;
+  final String phaseType;
+  final String installationDate;
+  final String panelBrand;
+  final String inverterModel;
+  final String portalUsername;
+  final bool hasSavedPassword;
+  final String notes;
+  final bool serverManaged;
+
+  const ServerPlantAccountInfo({
+    this.customerMobile = '',
+    this.customerName = '',
+    this.customerEmail = '',
+    this.locationAddress = '',
+    this.city = '',
+    this.state = '',
+    this.latitude,
+    this.longitude,
+    this.discomName = '',
+    this.consumerNumber = '',
+    this.tariffCategory = '',
+    this.phaseType = '',
+    this.installationDate = '',
+    this.panelBrand = '',
+    this.inverterModel = '',
+    this.portalUsername = '',
+    this.hasSavedPassword = false,
+    this.notes = '',
+    this.serverManaged = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'customerMobile': customerMobile,
+        'customerName': customerName,
+        'customerEmail': customerEmail,
+        'locationAddress': locationAddress,
+        'city': city,
+        'state': state,
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
+        'discomName': discomName,
+        'consumerNumber': consumerNumber,
+        'tariffCategory': tariffCategory,
+        'phaseType': phaseType,
+        'installationDate': installationDate,
+        'panelBrand': panelBrand,
+        'inverterModel': inverterModel,
+        'portalUsername': portalUsername,
+        'hasSavedPassword': hasSavedPassword,
+        'notes': notes,
+        'serverManaged': serverManaged,
+      };
+
+  factory ServerPlantAccountInfo.fromJson(Map<String, dynamic> j) => ServerPlantAccountInfo(
+        customerMobile: (j['customerMobile'] as String?) ?? '',
+        customerName: (j['customerName'] as String?) ?? '',
+        customerEmail: (j['customerEmail'] as String?) ?? '',
+        locationAddress: (j['locationAddress'] as String?) ?? '',
+        city: (j['city'] as String?) ?? '',
+        state: (j['state'] as String?) ?? '',
+        latitude: (j['latitude'] as num?)?.toDouble(),
+        longitude: (j['longitude'] as num?)?.toDouble(),
+        discomName: (j['discomName'] as String?) ?? '',
+        consumerNumber: (j['consumerNumber'] as String?) ?? '',
+        tariffCategory: (j['tariffCategory'] as String?) ?? '',
+        phaseType: (j['phaseType'] as String?) ?? '',
+        installationDate: (j['installationDate'] as String?) ?? '',
+        panelBrand: (j['panelBrand'] as String?) ?? '',
+        inverterModel: (j['inverterModel'] as String?) ?? '',
+        portalUsername: (j['portalUsername'] as String?) ?? '',
+        hasSavedPassword: j['hasSavedPassword'] == true,
+        notes: (j['notes'] as String?) ?? '',
+        serverManaged: j['serverManaged'] != false,
+      );
+}
+
 /// One inverter plant an employee follows. A customer has exactly one (kept separately).
 class FleetPlant {
   final String id;
@@ -40,8 +129,9 @@ class FleetPlant {
   InverterSnapshot? snap;
   String error;
   int checkedMs; // last attempt, successful or not
+  ServerPlantAccountInfo? accountInfo;
 
-  FleetPlant({required this.id, this.label = '', required this.cfg, this.snap, this.error = '', this.checkedMs = 0});
+  FleetPlant({required this.id, this.label = '', required this.cfg, this.snap, this.error = '', this.checkedMs = 0, this.accountInfo});
 
   String get title {
     if (label.isNotEmpty) return label;
@@ -50,7 +140,7 @@ class FleetPlant {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id, 'label': label, 'cfg': cfg.toJson(), 'snap': snap?.toJson(), 'error': error, 'checkedMs': checkedMs,
+        'id': id, 'label': label, 'cfg': cfg.toJson(), 'snap': snap?.toJson(), 'error': error, 'checkedMs': checkedMs, if (accountInfo != null) 'accountInfo': accountInfo!.toJson(),
       };
 
   factory FleetPlant.fromJson(Map<String, dynamic> j) => FleetPlant(
@@ -60,6 +150,7 @@ class FleetPlant {
         snap: j['snap'] is Map ? InverterSnapshot.fromJson((j['snap'] as Map).cast<String, dynamic>()) : null,
         error: (j['error'] as String?) ?? '',
         checkedMs: (j['checkedMs'] as num?)?.toInt() ?? 0,
+        accountInfo: j['accountInfo'] is Map ? ServerPlantAccountInfo.fromJson((j['accountInfo'] as Map).cast<String, dynamic>()) : null,
       );
 }
 

@@ -8,8 +8,8 @@ if not exist ".env" (
 )
 if not exist "..\SolarPlantProData\media-cache" mkdir "..\SolarPlantProData\media-cache"
 if not exist "..\SolarPlantProBackups\media-cache" mkdir "..\SolarPlantProBackups\media-cache"
-if not exist "node_modules" (
-  echo Installing SOLAR PLANNER PRO server dependencies...
+if not exist "node_modules\exceljs" (
+  echo Installing / updating SOLAR PLANNER PRO server dependencies...
   call npm install
 )
 echo Starting SOLAR PLANNER PRO API + Org Sync + Media Cache Server on Port 3001...

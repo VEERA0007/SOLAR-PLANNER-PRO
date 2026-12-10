@@ -187,6 +187,7 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
       s.selectPlant(current!.id);
       await CredStore.save('pw_${current!.id}', sec.pw);
       await CredStore.save('sec_${current!.id}', sec.secret);
+      await s.saveEmployeePlantToServer(current!, password: sec.pw, apiSecret: sec.secret);
     } else {
       s.inverterCfg = cfg;
       s.customerSyncError = '';
@@ -256,6 +257,7 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
       final p = s.addPlant(cfg, snap, label: st.name.isEmpty ? snap.plantName : st.name);
       await CredStore.save('pw_${p.id}', sec.pw);
       await CredStore.save('sec_${p.id}', sec.secret);
+      await s.saveEmployeePlantToServer(p, password: sec.pw, apiSecret: sec.secret);
       current ??= p;
       shown ??= snap;
       added++;

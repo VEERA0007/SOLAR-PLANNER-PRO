@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/accounts.dart';
+import '../core/backend_service.dart';
+import '../core/org_sync.dart';
 import '../core/store.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -20,6 +22,9 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   UserRole _tab = UserRole.customer;
   String _search = '';
   bool _syncing = false;
+  String _serverAdminToken = '';
+  bool _excelBusy = false;
+  Map<String, dynamic>? _excelSummary;
 
   AppState get s => widget.state;
 
@@ -34,6 +39,172 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
           a.designation.toLowerCase().contains(q) ||
           a.assignedPlantName.toLowerCase().contains(q);
     }).toList();
+  }
+
+
+  Future<void> _unlockServerExcel() async {
+    final serverUrl = await OrgSyncService.resolveReachableServerUrl(s.prefs.backendUrl, forceProbe: true);
+    if (serverUrl.isEmpty) {
+      toast(context, 'Set your Standalone Server URL in Settings first.');
+      return;
+    }
+    final pwdCtrl = TextEditingController();
+    final pwd = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unlock Server Excel Vault', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: TextField(
+          controller: pwdCtrl,
+          obscureText: true,
+          decoration: plainField().copyWith(labelText: 'Server Admin Password'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, pwdCtrl.text.trim()),
+            child: const Text('Unlock'),
+          ),
+        ],
+      ),
+    );
+    if (pwd == null || pwd.isEmpty || !mounted) return;
+    setState(() => _excelBusy = true);
+    final res = await BackendService.adminServerLogin(rawBaseUrl: serverUrl, password: pwd);
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() => _excelBusy = false);
+      toast(context, res.error);
+      return;
+    }
+    _serverAdminToken = res.token;
+    final sum = await BackendService.fetchAdminServerExcelSummary(
+      rawBaseUrl: serverUrl,
+      adminToken: _serverAdminToken,
+    );
+    if (!mounted) return;
+    setState(() {
+      _excelSummary = sum;
+      _excelBusy = false;
+    });
+    toast(context, 'Connected to server Excel storage (inverters.xlsx, customers.xlsx, employees.xlsx).');
+  }
+
+  Future<void> _reloadServerExcelFromDisk() async {
+    final serverUrl = await OrgSyncService.resolveReachableServerUrl(s.prefs.backendUrl, forceProbe: true);
+    if (serverUrl.isEmpty || _serverAdminToken.isEmpty) return;
+    setState(() => _excelBusy = true);
+    final res = await BackendService.reloadAdminServerExcelFromDisk(
+      rawBaseUrl: serverUrl,
+      adminToken: _serverAdminToken,
+    );
+    final sum = await BackendService.fetchAdminServerExcelSummary(
+      rawBaseUrl: serverUrl,
+      adminToken: _serverAdminToken,
+    );
+    if (!mounted) return;
+    setState(() {
+      _excelSummary = sum;
+      _excelBusy = false;
+    });
+    toast(context, res.message);
+  }
+
+  Future<void> _openAddServerInverterDialog() async {
+    final serverUrl = await OrgSyncService.resolveReachableServerUrl(s.prefs.backendUrl, forceProbe: true);
+    if (serverUrl.isEmpty || _serverAdminToken.isEmpty) {
+      toast(context, 'Unlock Server Excel Vault first.');
+      return;
+    }
+    final nameCtrl = TextEditingController();
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    final custMobCtrl = TextEditingController();
+    final addrCtrl = TextEditingController();
+    final cityCtrl = TextEditingController(text: 'Hyderabad');
+    final capCtrl = TextEditingController(text: '5');
+    String brand = 'soliscloud';
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Add Inverter to Server Excel', style: TextStyle(fontWeight: FontWeight.w800)),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: nameCtrl, decoration: plainField().copyWith(labelText: 'Plant Name *')),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: brand,
+                    decoration: plainField().copyWith(labelText: 'Inverter Brand'),
+                    items: [for (final b in kInverterBrands) DropdownMenuItem(value: b.$1, child: Text(b.$2))],
+                    onChanged: (v) => setDlg(() => brand = v ?? brand),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(controller: userCtrl, decoration: plainField().copyWith(labelText: 'Portal Email / Username')),
+                  const SizedBox(height: 8),
+                  TextField(controller: passCtrl, obscureText: true, decoration: plainField().copyWith(labelText: 'Portal Password (encrypted on server)')),
+                  const SizedBox(height: 8),
+                  TextField(controller: custMobCtrl, keyboardType: TextInputType.phone, decoration: plainField().copyWith(labelText: 'Linked Customer 10-Digit Mobile')),
+                  const SizedBox(height: 8),
+                  TextField(controller: addrCtrl, decoration: plainField().copyWith(labelText: 'Plant Site Address')),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(child: TextField(controller: cityCtrl, decoration: plainField().copyWith(labelText: 'City'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: capCtrl, keyboardType: TextInputType.number, decoration: plainField().copyWith(labelText: 'Capacity kWp'))),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                final r = await BackendService.saveAdminServerInverter(
+                  rawBaseUrl: serverUrl,
+                  adminToken: _serverAdminToken,
+                  payload: {
+                    'plantName': nameCtrl.text.trim(),
+                    'brand': brand,
+                    'authMode': 'website',
+                    'portalUsername': userCtrl.text.trim(),
+                    'portalPassword': passCtrl.text.trim(),
+                    'customerMobile': custMobCtrl.text.replaceAll(RegExp(r'\D'), ''),
+                    'locationAddress': addrCtrl.text.trim(),
+                    'city': cityCtrl.text.trim(),
+                    'installedCapacityKwp': double.tryParse(capCtrl.text.trim()) ?? 5.0,
+                    'active': true,
+                  },
+                );
+                if (!ctx.mounted) return;
+                if (r.ok) {
+                  Navigator.pop(ctx, true);
+                } else {
+                  toast(ctx, r.error);
+                }
+              },
+              child: const Text('Save to inverters.xlsx'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && mounted) {
+      final sum = await BackendService.fetchAdminServerExcelSummary(
+        rawBaseUrl: serverUrl,
+        adminToken: _serverAdminToken,
+      );
+      if (mounted) {
+        setState(() => _excelSummary = sum);
+        toast(context, 'Inverter saved to server encrypted vault & inverters.xlsx.');
+      }
+    }
   }
 
   Future<void> _syncServer() async {
@@ -317,6 +488,61 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                     _metricTile('Active Accounts', '$activeCount', Icons.verified_user_outlined, C.green),
                     _metricTile('Assigned Plants', '$assignedPlants', Icons.solar_power_outlined, C.purple),
                   ],
+                ),
+                const SizedBox(height: 14),
+                Panel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Icon(Icons.table_chart_outlined, color: C.green, size: 20),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Server Excel Storage (inverters.xlsx · customers.xlsx · employees.xlsx)',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                          ),
+                        ),
+                      ]),
+                      const SizedBox(height: 6),
+                      if (_serverAdminToken.isEmpty)
+                        Row(children: [
+                          Expanded(
+                            child: Text(
+                              'Unlock Server Admin to add inverters with saved passwords and reload edited Excel files from server disk.',
+                              style: TextStyle(color: C.mute, fontSize: 12),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          FilledButton(
+                            onPressed: _excelBusy ? null : _unlockServerExcel,
+                            style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white),
+                            child: Text(_excelBusy ? 'Connecting...' : 'Unlock Excel'),
+                          ),
+                        ])
+                      else ...[
+                        Text(
+                          'Server folder: ${(_excelSummary?['activeDataDir'] as String?) ?? './data'} · '
+                          'Inverters: ${((_excelSummary?['inverters'] as List?)?.length ?? 0)}',
+                          style: TextStyle(color: C.mute, fontSize: 12),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          FilledButton.icon(
+                            onPressed: _excelBusy ? null : _openAddServerInverterDialog,
+                            icon: const Icon(Icons.add, size: 17),
+                            label: const Text('Add Server Inverter'),
+                            style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _excelBusy ? null : _reloadServerExcelFromDisk,
+                            icon: const Icon(Icons.refresh, size: 17),
+                            label: const Text('Reload Edited Excel Files'),
+                          ),
+                        ]),
+                      ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Row(children: [

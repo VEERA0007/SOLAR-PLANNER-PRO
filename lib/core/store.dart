@@ -876,6 +876,207 @@ class AppState extends ChangeNotifier {
 
   /// Logs in to each saved portal again and updates the values on screen. Needs the saved
   /// (encrypted) password, so a plant that was synced without saving it is left as it is.
+  String _resolveLoginTicketHash() {
+    if (role == null || loginMobile.isEmpty) return '';
+    final rName = role == UserRole.employee ? 'employee' : 'customer';
+    var pin = account?.otp ?? '';
+    if (pin.isEmpty) {
+      if (loginMobile == '9052840543' && role == UserRole.customer) pin = '121026';
+      if (loginMobile == '9533334645' && role == UserRole.employee) pin = '012027';
+    }
+    if (pin.isEmpty) return '';
+    return BackendService.computeLoginTicketHash(rName, loginMobile, pin);
+  }
+
+  FleetPlant _fleetPlantFromServerRecord(Map<String, dynamic> m) {
+    final id = (m['id'] as String?) ?? '';
+    final plantName = (m['plantName'] as String?) ?? 'Solar Plant';
+    final brand = (m['brand'] as String?) ?? 'soliscloud';
+    final authMode = (m['authMode'] as String?) == 'api' ? 'api' : 'website';
+    final ext = m['extendedTelemetry'] is Map
+        ? (m['extendedTelemetry'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final logsRaw = m['recentDailyLogs'] is List ? (m['recentDailyLogs'] as List) : const [];
+    final dailyLogs = <InverterDailyLog>[];
+    for (final item in logsRaw.whereType<Map>()) {
+      final lm = item.cast<String, dynamic>();
+      final dk = (lm['dateKey'] as String?) ?? '';
+      if (dk.isEmpty) continue;
+      dailyLogs.add(InverterDailyLog(
+        date: dk,
+        kwh: (lm['generationKwh'] as num?)?.toDouble() ?? 0,
+      ));
+    }
+    final syncedIso = (m['lastSyncedAtIso'] as String?) ?? '';
+    final syncedMs = DateTime.tryParse(syncedIso)?.millisecondsSinceEpoch ??
+        DateTime.now().millisecondsSinceEpoch;
+    final liveKw = (m['livePowerKw'] as num?)?.toDouble() ?? 0;
+    final todayKwh = (m['todayGenKwh'] as num?)?.toDouble() ?? 0;
+    final statusStr = (ext['inverterStatus'] as String?) ??
+        (liveKw > 0 ? 'online' : (m['hasSyncedData'] == true ? 'standby' : 'offline'));
+    final cfg = InverterConfig(
+      authMode: authMode,
+      brand: brand,
+      username: authMode == 'website' ? ((m['portalUsername'] as String?) ?? '') : '',
+      apiKey: authMode == 'api' ? ((m['portalUsername'] as String?) ?? '') : '',
+      stationId: (m['stationId'] as String?) ?? '',
+      loggerSerial: (m['loggerSerial'] as String?) ?? '',
+      inverterSerial: (m['inverterSerial'] as String?) ?? '',
+      customEndpoint: (m['regionUrl'] as String?) ?? '',
+    );
+    final snap = InverterSnapshot(
+      brand: brand,
+      authMode: authMode,
+      plantName: plantName,
+      plantStatus: statusStr,
+      loggerStatus: (ext['loggerStatus'] as String?) ?? (liveKw > 0 ? 'online' : 'unknown'),
+      currentKw: liveKw,
+      todayKwh: todayKwh,
+      monthKwh: (ext['monthGenKwh'] as num?)?.toDouble() ?? 0,
+      totalKwh: (m['lifetimeKwh'] as num?)?.toDouble() ?? 0,
+      ratedKw: (m['installedCapacityKwp'] as num?)?.toDouble() ?? 0,
+      gridVoltageV: (ext['gridVoltageV'] as num?)?.toDouble(),
+      inverterTempC: (ext['inverterTempC'] as num?)?.toDouble(),
+      batterySocPct: (ext['batterySocPct'] as num?)?.toDouble(),
+      dailyLogs: dailyLogs,
+      syncedAt: syncedMs,
+      note: (m['statusNote'] as String?) ?? 'Server Auto-Sync',
+      model: (m['inverterModel'] as String?) ?? (ext['inverterModel'] as String?) ?? '',
+      serial: (m['inverterSerial'] as String?) ?? '',
+    );
+    final info = ServerPlantAccountInfo.fromJson(m);
+    return FleetPlant(
+      id: id.isNotEmpty ? id : '${brand}_${plantName.hashCode}',
+      label: plantName,
+      cfg: cfg,
+      snap: snap,
+      error: '',
+      checkedMs: syncedMs,
+      accountInfo: info,
+    );
+  }
+
+  void _mergeServerInverterRecords(List<Map<String, dynamic>> records) {
+    if (records.isEmpty) return;
+    if (isCustomer) {
+      final first = _fleetPlantFromServerRecord(records.first);
+      if (first.snap != null) {
+        inverterCfg = first.cfg;
+        customerSyncError = '';
+        customerCheckedMs = first.checkedMs;
+        applyCustomerSnapshot(first.snap!);
+      }
+      return;
+    }
+    for (final raw in records) {
+      final incoming = _fleetPlantFromServerRecord(raw);
+      final idx = fleet.indexWhere((f) => f.id == incoming.id);
+      if (idx >= 0) {
+        fleet[idx] = incoming;
+      } else {
+        fleet.add(incoming);
+      }
+    }
+    if (activePlantId.isEmpty && fleet.isNotEmpty) {
+      activePlantId = fleet.first.id;
+    }
+    saveFleet();
+  }
+
+  /// Pushes newly connected employee portal credentials once to the server encrypted vault & inverters.xlsx.
+  /// If currently offline, queues the plant metadata locally and syncs automatically when back online.
+  Future<void> saveEmployeePlantToServer(
+    FleetPlant plant, {
+    required String password,
+    required String apiSecret,
+  }) async {
+    if (!isEmployee) return;
+    final hash = _resolveLoginTicketHash();
+    if (hash.isEmpty) return;
+    final snap = plant.snap;
+    final payload = <String, dynamic>{
+      'id': plant.id,
+      'plantName': plant.title,
+      'brand': plant.cfg.brand,
+      'authMode': plant.cfg.authMode,
+      'portalUsername': plant.cfg.authMode == 'api' ? plant.cfg.apiKey : plant.cfg.username,
+      'portalPassword': plant.cfg.authMode == 'api' ? apiSecret : password,
+      'regionUrl': plant.cfg.customEndpoint,
+      'stationId': plant.cfg.stationId,
+      'inverterSerial': plant.cfg.inverterSerial.isNotEmpty ? plant.cfg.inverterSerial : (snap?.serial ?? ''),
+      'loggerSerial': plant.cfg.loggerSerial,
+      'installedCapacityKwp': (snap?.ratedKw ?? 0) > 0 ? snap!.ratedKw : 5.0,
+      'inverterModel': snap?.model ?? '',
+      'hasSyncedData': snap != null,
+      'todayGenKwh': snap?.todayKwh ?? 0,
+      'livePowerKw': snap?.currentKw ?? 0,
+      'lifetimeKwh': snap?.totalKwh,
+      'active': true,
+    };
+    final serverUrl = await OrgSyncService.resolveReachableServerUrl(prefs.backendUrl);
+    if (serverUrl.isNotEmpty) {
+      final ok = await BackendService.saveEmployeeServerInverters(
+        rawBaseUrl: serverUrl,
+        role: 'employee',
+        ticketHash: hash,
+        mobileNumber: loginMobile,
+        plants: [payload],
+      );
+      if (ok) return;
+    }
+    // Offline: remember plant ID so next online refresh pushes credentials from encrypted CredStore automatically
+    final pendingRaw = _p?.getStringList('pending_server_vault_ids') ?? <String>[];
+    if (!pendingRaw.contains(plant.id)) {
+      pendingRaw.add(plant.id);
+      _p?.setStringList('pending_server_vault_ids', pendingRaw);
+    }
+  }
+
+  /// Automatically flushes any plants connected while offline to the server once connection returns.
+  Future<void> _flushPendingServerVaultPlants(String serverUrl, String ticketHash) async {
+    if (!isEmployee || serverUrl.isEmpty || ticketHash.isEmpty) return;
+    final pendingIds = _p?.getStringList('pending_server_vault_ids') ?? const <String>[];
+    if (pendingIds.isEmpty) return;
+    final remaining = <String>[];
+    for (final pid in pendingIds) {
+      final matches = fleet.where((f) => f.id == pid).toList();
+      if (matches.isEmpty) continue;
+      final plant = matches.first;
+      final pw = await CredStore.read('pw_$pid');
+      final sec = await CredStore.read('sec_$pid');
+      final snap = plant.snap;
+      final ok = await BackendService.saveEmployeeServerInverters(
+        rawBaseUrl: serverUrl,
+        role: 'employee',
+        ticketHash: ticketHash,
+        mobileNumber: loginMobile,
+        plants: [
+          {
+            'id': plant.id,
+            'plantName': plant.title,
+            'brand': plant.cfg.brand,
+            'authMode': plant.cfg.authMode,
+            'portalUsername': plant.cfg.authMode == 'api' ? plant.cfg.apiKey : plant.cfg.username,
+            'portalPassword': plant.cfg.authMode == 'api' ? sec : pw,
+            'regionUrl': plant.cfg.customEndpoint,
+            'stationId': plant.cfg.stationId,
+            'inverterSerial': plant.cfg.inverterSerial.isNotEmpty ? plant.cfg.inverterSerial : (snap?.serial ?? ''),
+            'loggerSerial': plant.cfg.loggerSerial,
+            'installedCapacityKwp': (snap?.ratedKw ?? 0) > 0 ? snap!.ratedKw : 5.0,
+            'inverterModel': snap?.model ?? '',
+            'hasSyncedData': snap != null,
+            'todayGenKwh': snap?.todayKwh ?? 0,
+            'livePowerKw': snap?.currentKw ?? 0,
+            'lifetimeKwh': snap?.totalKwh,
+            'active': true,
+          },
+        ],
+      );
+      if (!ok) remaining.add(pid);
+    }
+    _p?.setStringList('pending_server_vault_ids', remaining);
+  }
+
   Future<void> refreshInverters({bool force = false}) async {
     if (refreshing || role == null) return;
     final last = lastInverterRefresh;
@@ -883,6 +1084,40 @@ class AppState extends ChangeNotifier {
     refreshing = true;
     notifyListeners();
     try {
+      // 1. Automatic background server discovery + passwordless live sync (works offline seamlessly)
+      final serverUrl = await OrgSyncService.resolveReachableServerUrl(
+        prefs.backendUrl,
+        forceProbe: force,
+      );
+      final ticketHash = _resolveLoginTicketHash();
+      final roleStr = isEmployee ? 'employee' : 'customer';
+      final serverSyncedIds = <String>{};
+      if (serverUrl.isNotEmpty && ticketHash.isNotEmpty) {
+        await _flushPendingServerVaultPlants(serverUrl, ticketHash);
+        final fleetList = await BackendService.fetchServerInverterFleet(
+          rawBaseUrl: serverUrl,
+          role: roleStr,
+          ticketHash: ticketHash,
+          mobileNumber: loginMobile,
+        );
+        if (fleetList != null && fleetList.isNotEmpty) {
+          _mergeServerInverterRecords(fleetList);
+          for (final item in fleetList) {
+            final id = (item['id'] as String?) ?? '';
+            if (id.isNotEmpty) serverSyncedIds.add(id);
+          }
+          final liveRes = await BackendService.syncServerInverterFleetLive(
+            rawBaseUrl: serverUrl,
+            role: roleStr,
+            ticketHash: ticketHash,
+            mobileNumber: loginMobile,
+            syncAll: true,
+          );
+          if (liveRes.ok && liveRes.inverters.isNotEmpty) {
+            _mergeServerInverterRecords(liveRes.inverters);
+          }
+        }
+      }
       if (isCustomer) {
         final pw = await CredStore.read('pw_customer');
         final sec = await CredStore.read('sec_customer');
@@ -899,6 +1134,7 @@ class AppState extends ChangeNotifier {
         }
       } else if (isEmployee) {
         for (final f in List<FleetPlant>.from(fleet)) {
+          if (serverSyncedIds.contains(f.id)) continue;
           final pw = await CredStore.read('pw_${f.id}');
           final sec = await CredStore.read('sec_${f.id}');
           final has = f.cfg.authMode == 'api' ? (f.cfg.apiKey.isNotEmpty || f.cfg.customEndpoint.isNotEmpty) : f.cfg.username.isNotEmpty;

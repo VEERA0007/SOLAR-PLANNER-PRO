@@ -12,6 +12,7 @@ import {
   handleInverterPortalPing,
 } from './src/server/cloudPortalSync.ts';
 import { registerLocalDirectoryRoutes } from './src/server/localDirectoryStore.ts';
+import { registerServerExcelVaultRoutes } from './src/server/excelVaultStore.ts';
 import { registerLocalSyncRoutes } from './src/server/localSyncStore.ts';
 import { bootstrapProStorageFolders, registerMediaAndOrgSyncRoutes } from './src/server/mediaOrgSync.ts';
 import { registerFirebaseAuthBridgeRoutes } from './src/server/firebaseAuthBridge.ts';
@@ -989,17 +990,31 @@ async function fetchTgspdclLiveData(
   let downloadStatus = 0;
   let historyReachable = false;
 
-  // 2. Fetch official /api/public/bill/download/{uscno} AND /api/public/bill/history?uscno={uscno} in parallel
-  const [dlResult, histResult] = await Promise.all([
+  // 2. Fetch official /api/public/bill/download/{uscno}, /api/public/bill/history?uscno={uscno}, and /api/public/bill-enquiry?uscno={uscno} in parallel
+  const [dlResult, histResult, earlyEnqResult] = await Promise.all([
     fetch(`https://tgsouthernpower.org/api/public/bill/download/${encodeURIComponent(uscno)}`, {
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(7000),
       headers: baseHeaders,
     }).catch(() => null),
     fetch(`https://tgsouthernpower.org/api/public/bill/history?uscno=${encodeURIComponent(uscno)}`, {
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(7000),
       headers: baseHeaders,
     }).catch(() => null),
+    lookupToken
+      ? fetch(`https://tgsouthernpower.org/api/public/bill-enquiry?uscno=${encodeURIComponent(uscno)}`, {
+          signal: AbortSignal.timeout(6500),
+          headers: baseHeaders,
+        }).catch(() => null)
+      : Promise.resolve(null),
   ]);
+
+  let earlyEnqJson: Record<string, unknown> | null = null;
+  if (earlyEnqResult && earlyEnqResult.ok) {
+    const rawEnq = await earlyEnqResult.json().catch(() => null);
+    if (rawEnq && typeof rawEnq === 'object') {
+      earlyEnqJson = rawEnq as Record<string, unknown>;
+    }
+  }
 
   if (dlResult) {
     downloadStatus = dlResult.status;
@@ -1012,9 +1027,18 @@ async function fetchTgspdclLiveData(
 
   if (histResult) {
     if (histResult.status < 500) historyReachable = true;
-    const histData = await histResult.json().catch(() => null);
-    if (histResult.ok && Array.isArray(histData) && histData.length > 0) {
-      for (const item of histData) {
+    const histRaw = await histResult.json().catch(() => null);
+    const histArray = Array.isArray(histRaw)
+      ? histRaw
+      : histRaw && typeof histRaw === 'object' && Array.isArray((histRaw as Record<string, unknown>).data)
+        ? ((histRaw as Record<string, unknown>).data as unknown[])
+        : histRaw && typeof histRaw === 'object' && Array.isArray((histRaw as Record<string, unknown>).history)
+          ? ((histRaw as Record<string, unknown>).history as unknown[])
+          : [];
+    if (histResult.ok && histArray.length > 0) {
+      for (const rawItem of histArray) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const item = rawItem as Record<string, unknown>;
         const rawMonth = String(
           item.BILLMONTH || item.billmonth || item.MONTH || item.month || item.BILL_MONTH || ''
         ).trim();
@@ -1068,7 +1092,8 @@ async function fetchTgspdclLiveData(
             : undefined;
         const paidDate = formatPortalPaidDate(item.PRDT ?? item.prdt);
 
-        if (unitsKwh > 0 || billAmountInr > 0) {
+        // Preserve every verified portal month including ₹0 / 0-unit Gruha Jyothi or locked-house months
+        if (rawMonth || typeof parsedMY.month0 === 'number' || unitsKwh > 0 || billAmountInr > 0) {
           historyRows.push({
             month0: parsedMY.month0,
             year: parsedMY.year,
@@ -1171,15 +1196,20 @@ async function fetchTgspdclLiveData(
     }
     const chronological = dedupeAndMergeHistoryRows(mergedHistoryInput);
 
+    const earlyEnq = unwrap(earlyEnqJson);
     const livePortalBill: LivePortalBill = {
-      consumerName: str(dlData.CTNAME ?? dlData.CUSTOMERNAME),
+      consumerName: str(dlData.CTNAME ?? dlData.CUSTOMERNAME ?? earlyEnq?.consName),
       consumerAddress: str(dlData.ADDRESS ?? dlData.CUSTOMERADD),
       uscno: portalUscno,
+      scno: str(dlData.SCNO ?? dlData.CTSCNO),
       billNo: str(dlData.BLNO ?? dlData.BILLNO),
       unitsKwh: dlUnits,
       billAmountInr: dlBillAmt,
+      currentMonthDemandInr: dlBillAmt,
       amountPayableInr: dlTotalPayable,
       arrearsInr: dlArrears,
+      paidAmountInr:
+        earlyEnq?.paidAmount !== undefined ? roundRupee2(parseTrimmedNumber(earlyEnq.paidAmount)) : undefined,
       contractedLoadKw: dlLoadKw > 0 ? dlLoadKw : undefined,
       phaseType: dlPhaseNum === 3 ? 'three_phase' : dlPhaseNum === 1 ? 'single_phase' : undefined,
       categoryCode: dlCatCode,
@@ -1200,10 +1230,10 @@ async function fetchTgspdclLiveData(
       adjustmentInr: adjAmtInr,
       fromDate: str(dlData.CTPREVDT),
       toDate: str(dlData.CTPRESENTDT),
-      billDate: dlBillDate,
-      dueDate: str(dlData.DUEDT),
+      billDate: dlBillDate || str(earlyEnq?.billDate),
+      dueDate: str(dlData.DUEDT ?? earlyEnq?.dueDate),
       disconnectionDate: str(dlData.DISCDT),
-      paidDate: str(dlData.LASTPAIDDT),
+      paidDate: str(dlData.LASTPAIDDT ?? earlyEnq?.paidDate),
       viewEbillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
       sourcePortal: 'TGSPDCL Official API',
     };
@@ -1240,10 +1270,19 @@ async function fetchTgspdclLiveData(
     billJson = (await billResp.json().catch(() => null)) as Record<string, unknown> | null;
 
     if (billRespStatus === 428) {
-      // Zero-CAPTCHA direct fallback via Official TGSPDCL Online Payment Gateway (same direct flow as TGNPDCL)
-      const ebTg = await fetchTgspdclViaEasebuzz(uscno);
+      // Request official TGSPDCL CAPTCHA + quick Easebuzz existence peek in parallel.
+      // CRITICAL: Always present the official TGSPDCL CAPTCHA so the user gets exact 12-month metered
+      // billing history + exact charge breakup from tgsouthernpower.org instead of a 1-month estimate!
+      const [freshCaptcha, ebTg] = await Promise.all([
+        generateTgspdclCaptcha(),
+        fetchTgspdclViaEasebuzz(uscno),
+      ]);
 
-      if (historyRows.length > 0) {
+      if (ebTg && ebTg.status === 'not_found' && historyRows.length === 0) {
+        return ebTg;
+      }
+
+      if (historyRows.length >= 2) {
         const chronological = dedupeAndMergeHistoryRows(historyRows);
         const latestHist = chronological[chronological.length - 1];
         const ebBill = ebTg?.status === 'fetched' ? ebTg.livePortalBill : null;
@@ -1269,21 +1308,33 @@ async function fetchTgspdclLiveData(
         };
       }
 
+      if (freshCaptcha) {
+        const foundName = ebTg?.status === 'fetched' ? ebTg.livePortalBill?.consumerName : undefined;
+        return {
+          status: 'captcha_required',
+          portalReachable: true,
+          httpStatus: 428,
+          livePortalBill: null,
+          historyRows: [],
+          captchaChallenge: freshCaptcha,
+          message: foundName
+            ? `TGSPDCL consumer found (${foundName}). Enter the security code above to fetch exact 12-month metered bill history & full bill details.`
+            : 'TGSPDCL requires entering the official security code above to fetch exact 12-month metered bill history & full bill details.',
+        };
+      }
+
+      // Only fall back to 1-month Easebuzz gateway when TGSPDCL CAPTCHA service itself is unreachable
       if (ebTg && ebTg.status === 'fetched') {
         return ebTg;
       }
-      if (ebTg && ebTg.status === 'not_found') {
-        return ebTg;
-      }
 
-      const freshCaptcha = await generateTgspdclCaptcha();
       return {
         status: 'captcha_required',
         portalReachable: true,
         httpStatus: 428,
         livePortalBill: null,
         historyRows: [],
-        captchaChallenge: freshCaptcha,
+        captchaChallenge: null,
         message:
           'TGSPDCL requires solving the official security CAPTCHA for this USC Number.',
       };
@@ -1379,7 +1430,7 @@ async function fetchTgspdclLiveData(
   );
   const billAmountInr = Math.max(
     0,
-    Math.round(
+    roundRupee2(
       parseTrimmedNumber(
         bData?.BILLAMT ??
           bData?.CURDEMAND ??
@@ -1394,7 +1445,7 @@ async function fetchTgspdclLiveData(
   );
   const amountPayableInr = Math.max(
     0,
-    Math.round(parseTrimmedNumber(bData?.AMOUNTPAYABLE ?? bData?.TOTAMT ?? bData?.NETAMT ?? billAmountInr))
+    roundRupee2(parseTrimmedNumber(bData?.AMOUNTPAYABLE ?? bData?.TOTAMT ?? bData?.NETAMT ?? billAmountInr))
   );
 
   if (unitsKwh === 0 && billAmountInr === 0 && historyRows.length === 0) {
@@ -1428,6 +1479,7 @@ async function fetchTgspdclLiveData(
       rawMonth: `${MONTH_NAMES[bMY.month0]}-${String(bMY.year).slice(-2)}`,
       unitsKwh,
       billAmountInr,
+      demandInr: billAmountInr,
     });
   }
   const chronological = dedupeAndMergeHistoryRows(merged);
@@ -1438,9 +1490,10 @@ async function fetchTgspdclLiveData(
     uscno: portalUscno,
     unitsKwh,
     billAmountInr,
+    currentMonthDemandInr: billAmountInr,
     amountPayableInr,
-    arrearsInr: Math.round(parseTrimmedNumber(bData?.ARRAMT ?? eData?.totalArrears ?? 0)),
-    paidAmountInr: Math.round(parseTrimmedNumber(eData?.paidAmount ?? 0)),
+    arrearsInr: roundRupee2(parseTrimmedNumber(bData?.ARRAMT ?? eData?.totalArrears ?? 0)),
+    paidAmountInr: roundRupee2(parseTrimmedNumber(eData?.paidAmount ?? 0)),
     contractedLoadKw: bLoad > 0 ? bLoad : undefined,
     billDate: billDateStr,
     dueDate: str(bData?.DUEDATE ?? eData?.dueDate),
@@ -1589,21 +1642,6 @@ async function fetchTgnpdclLiveData(
     ? `https://services.tgnpdcl.com/EBS/`
     : `http://210.212.223.83:9000/EBS/Consumer%20Management/OnlinePayCheck.jsp?uscno=${encodeURIComponent(cleanUsc)}`;
 
-  // Query authorized TGNPDCL online bill-pay gateway first (fast global HTTPS); only probe direct EBS when needed
-  const easebuzzResp = await fetch('https://layer.easebuzz.in/tgnpdcl/api/v1/fetchbilldetails/', {
-    method: 'POST',
-    signal: AbortSignal.timeout(6500),
-    headers: {
-      ...BROWSER_HEADERS,
-      'Content-Type': 'application/json',
-      Origin: 'https://vas.easebuzz.in',
-      Referer: 'https://vas.easebuzz.in/TGNPDCL/Billpay',
-    },
-    body: JSON.stringify(
-      isHt ? { service_number: cleanUsc, service_type: 'H' } : { service_number: cleanUsc }
-    ),
-  }).catch(() => null);
-
   type DirectParsedResult = ReturnType<typeof parsePortalHtmlTablesAndFields> | null;
   let directEbsStatus = 0;
   let directParsed: DirectParsedResult = null;
@@ -1630,6 +1668,27 @@ async function fetchTgnpdclLiveData(
     }
     return { status: resp?.status || 0, parsed };
   };
+
+  // Query authorized TGNPDCL online bill-pay gateway AND Direct TGNPDCL EBS in parallel
+  // so Indian networks get exact metered units & history tables without slowing down global cloud runs.
+  const [easebuzzResp, parallelEbsHit] = await Promise.all([
+    fetch('https://layer.easebuzz.in/tgnpdcl/api/v1/fetchbilldetails/', {
+      method: 'POST',
+      signal: AbortSignal.timeout(6500),
+      headers: {
+        ...BROWSER_HEADERS,
+        'Content-Type': 'application/json',
+        Origin: 'https://vas.easebuzz.in',
+        Referer: 'https://vas.easebuzz.in/TGNPDCL/Billpay',
+      },
+      body: JSON.stringify(
+        isHt ? { service_number: cleanUsc, service_type: 'H' } : { service_number: cleanUsc }
+      ),
+    }).catch(() => null),
+    probeDirectEbs(4000),
+  ]);
+  directEbsStatus = parallelEbsHit.status;
+  directParsed = parallelEbsHit.parsed;
 
   const str = (v: unknown) =>
     v !== null && v !== undefined && String(v).trim() ? String(v).trim() : undefined;
@@ -1673,10 +1732,6 @@ async function fetchTgnpdclLiveData(
     }
 
     if (json && json.success && json.data) {
-      // Optionally enrich metered kWh from direct TGNPDCL EBS if reachable quickly
-      const ebsHit = await probeDirectEbs(1100);
-      directEbsStatus = ebsHit.status;
-      directParsed = ebsHit.parsed;
       const d = json.data;
       const respUsc = str(d.uscno) || cleanUsc;
       const scno = str(d.scno);
@@ -2353,35 +2408,8 @@ function buildCalibrated12Months(params: {
   } = params;
 
   const curve = SEASONAL_CURVES[stateId] || SEASONAL_CURVES.telangana;
-  // Build effective slot list: when the government portal returns 13+ continuous verified months
-  // (e.g. 12-month Bill History Ledger + current Present Month), preserve all returned verified months
-  // instead of truncating the earliest returned month.
-  let effectiveSlots = rollingWindow.slots.slice();
-  if (effectiveSlots.length === 12 && historyRows.length > 12) {
-    const oldestSlot = effectiveSlots[0];
-    const oldestSlotYm = oldestSlot.year * 12 + oldestSlot.calendarMonth0;
-    const olderVerifiedRows = historyRows.filter(
-      (r) =>
-        typeof r.year === 'number' &&
-        typeof r.month0 === 'number' &&
-        r.year * 12 + r.month0 < oldestSlotYm
-    );
-    if (olderVerifiedRows.length > 0 && olderVerifiedRows.length <= 12) {
-      const extraSlots = olderVerifiedRows.map((r, i) => ({
-        sequenceNo: i + 1,
-        calendarMonth0: r.month0!,
-        year: r.year!,
-        month: `${MONTH_NAMES[r.month0!]} ${r.year!}`,
-        shortLabel: `${MONTH_NAMES[r.month0!]} '${String(r.year!).slice(-2)}`,
-        isRunningMonth: false,
-      }));
-      effectiveSlots = [...extraSlots, ...effectiveSlots].map((s, idx, arr) => ({
-        ...s,
-        sequenceNo: idx + 1,
-        isRunningMonth: idx === arr.length - 1,
-      }));
-    }
-  }
+  // Strictly preserve the exact requested rolling window (12 months from search month back to last)
+  const effectiveSlots = rollingWindow.slots.slice();
 
   const totalSlots = effectiveSlots.length;
   const endSlot = effectiveSlots[totalSlots - 1];
@@ -2640,7 +2668,7 @@ async function handleServiceUsageLookup(req: express.Request, res: express.Respo
   const captchaId = body.captchaId ? String(body.captchaId) : undefined;
   const captchaAnswer = body.captchaAnswer ? String(body.captchaAnswer) : undefined;
   const mobileNumber = body.mobileNumber ? String(body.mobileNumber) : undefined;
-  const rawVoltageType = String(body.serviceVoltageType || '').trim().toUpperCase();
+  const rawVoltageType = String(body.serviceVoltageType || body.connectionType || '').trim().toUpperCase();
   const portalUrl = body.portalUrl;
   const billHistoryUrl = body.billHistoryUrl;
 
@@ -2648,6 +2676,7 @@ async function handleServiceUsageLookup(req: express.Request, res: express.Respo
   const normalizedPrimary = normalizeServerConnectionNumber(primaryInput);
   const serviceVoltageType: 'LT' | 'HT' =
     rawVoltageType === 'HT' ||
+    Boolean(body.htMode) ||
     /^[A-Z]{3}\d{2,6}$/.test(normalizedPrimary) ||
     /^HT[A-Z0-9]{3,14}$/.test(normalizedPrimary)
       ? 'HT'
@@ -2909,20 +2938,25 @@ async function handleServiceUsageLookup(req: express.Request, res: express.Respo
         }
       : finalWindow;
 
-  const nonZeroMonths = (usage12Months || []).filter((m) => m.unitsKwh > 0);
+  const verifiedRows = (usage12Months || []).filter((m) => m.isVerifiedPortalData);
+  const nonZeroMonths = (verifiedRows.length > 0 ? verifiedRows : usage12Months || []).filter(
+    (m) => m.unitsKwh > 0
+  );
   const averageMonthlyUnits =
     nonZeroMonths.length > 0
       ? Math.round(
           (nonZeroMonths.reduce((acc, m) => acc + m.unitsKwh, 0) / nonZeroMonths.length) * 10
         ) / 10
       : livePortalBill?.unitsKwh || 0;
-  const nonZeroBills = (usage12Months || []).filter((m) => m.billAmountInr > 0);
+  const nonZeroBills = (verifiedRows.length > 0 ? verifiedRows : usage12Months || []).filter(
+    (m) => m.billAmountInr > 0
+  );
   const averageMonthlyBill =
     nonZeroBills.length > 0
-      ? Math.round(
+      ? roundRupee2(
           nonZeroBills.reduce((acc, m) => acc + m.billAmountInr, 0) / nonZeroBills.length
         )
-      : livePortalBill?.billAmountInr || 0;
+      : roundRupee2(livePortalBill?.billAmountInr || 0);
 
   res.json({
     ok: true,
@@ -6797,6 +6831,7 @@ async function startServer() {
   app.post('/api/discom/lookup', handleServiceUsageLookup);
 
   registerLocalDirectoryRoutes(app, PORT);
+  registerServerExcelVaultRoutes(app);
   registerLocalSyncRoutes(app, PORT);
   registerMediaAndOrgSyncRoutes(app);
   registerFirebaseAuthBridgeRoutes(app);

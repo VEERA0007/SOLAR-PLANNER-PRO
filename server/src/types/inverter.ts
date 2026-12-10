@@ -156,6 +156,30 @@ export interface InverterProviderCatalogItem {
   envVars: string[];
 }
 
+export interface InverterServerAccountInfo {
+  customerMobile?: string;
+  customerName?: string;
+  customerEmail?: string;
+  locationAddress?: string;
+  city?: string;
+  state?: string;
+  latitude?: number;
+  longitude?: number;
+  discomName?: string;
+  consumerNumber?: string;
+  tariffCategory?: string;
+  phaseType?: string;
+  installationDate?: string;
+  panelBrand?: string;
+  inverterModel?: string;
+  portalUsername?: string;
+  authMode?: InverterAuthMode;
+  regionUrl?: string;
+  hasSavedPassword?: boolean;
+  notes?: string;
+  serverManaged?: boolean;
+}
+
 export interface InverterPlantProfile {
   id: string;
   brand: InverterBrandId;
@@ -190,6 +214,7 @@ export interface InverterPlantProfile {
   lastSyncedAtIst: string;
   statusNote?: string;
   extendedTelemetry?: InverterExtendedTelemetry;
+  serverAccountInfo?: InverterServerAccountInfo;
   visibility?: 'public';
   ownerId?: string;
   isCloudSynced?: boolean;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/calc.dart';
 import '../core/fleet.dart';
 import '../core/store.dart';
@@ -39,7 +40,7 @@ class InverterTab extends StatelessWidget {
                   ),
                   IconButton.filledTonal(
                     tooltip: 'Refresh all',
-                    onPressed: s.refreshing || plants.isEmpty ? null : () => s.refreshInverters(force: true),
+                    onPressed: s.refreshing ? null : () => s.refreshInverters(force: true),
                     icon: s.refreshing ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2)) : const Icon(Icons.sync),
                   ),
                   const SizedBox(width: 6),
@@ -201,6 +202,7 @@ class _PlantDetail extends StatelessWidget {
         PlantGenerationCard(snap: snap),
         InverterSpecCard(snap: snap),
       ],
+      _PlantLocationAccountCard(plant: plant),
       SectionCard(
         icon: Icons.notifications_active_outlined,
         iconColor: alerts.isEmpty ? C.green : C.orange,
@@ -244,4 +246,100 @@ class _PlantDetail extends StatelessWidget {
       ]),
     ]);
   }
+}
+
+class _PlantLocationAccountCard extends StatelessWidget {
+  final FleetPlant plant;
+  const _PlantLocationAccountCard({required this.plant});
+
+  @override
+  Widget build(BuildContext context) {
+    final info = plant.accountInfo;
+    if (info == null) return const SizedBox.shrink();
+    final hasGps = info.latitude != null &&
+        info.longitude != null &&
+        info.latitude! >= -90 &&
+        info.latitude! <= 90 &&
+        info.longitude! >= -180 &&
+        info.longitude! <= 180;
+    final cityState = [info.city, info.state].where((e) => e.isNotEmpty).join(', ');
+    final discomUsc = [info.discomName, info.consumerNumber].where((e) => e.isNotEmpty).join(' · ');
+    final tariffPhase = [info.tariffCategory, info.phaseType].where((e) => e.isNotEmpty).join(' · ');
+
+    Uri? mapUri;
+    if (hasGps) {
+      mapUri = Uri.parse(
+        'https://www.google.com/maps?q=${info.latitude!.toStringAsFixed(6)},${info.longitude!.toStringAsFixed(6)}',
+      );
+    } else if (info.locationAddress.isNotEmpty || cityState.isNotEmpty) {
+      final q = Uri.encodeComponent(
+        [info.locationAddress, cityState].where((e) => e.isNotEmpty).join(', '),
+      );
+      mapUri = Uri.parse('https://www.google.com/maps/search/?api=1&query=$q');
+    }
+
+    return SectionCard(
+      icon: Icons.location_on_outlined,
+      iconColor: C.blue,
+      title: 'Plant location & account info',
+      tag: info.hasSavedPassword ? Tag('AUTO-SYNC', C.green) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (info.locationAddress.isNotEmpty || cityState.isNotEmpty) ...[
+            Text(
+              info.locationAddress.isNotEmpty ? info.locationAddress : cityState,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+            if (cityState.isNotEmpty && info.locationAddress.isNotEmpty)
+              Text(cityState, style: TextStyle(color: C.mute, fontSize: 12)),
+          ] else
+            Text('Location not set in inverters.xlsx yet.', style: TextStyle(color: C.mute, fontSize: 12.5)),
+          if (hasGps)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'GPS: ${info.latitude!.toStringAsFixed(5)}, ${info.longitude!.toStringAsFixed(5)}',
+                style: TextStyle(color: C.blue, fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ),
+          if (mapUri != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => launchUrl(mapUri!, mode: LaunchMode.externalApplication),
+                icon: const Icon(Icons.map_outlined, size: 16),
+                label: const Text('Open site on map'),
+              ),
+            ),
+          Divider(color: C.line, height: 14),
+          _infoRow('Customer', info.customerName.isNotEmpty ? info.customerName : 'Unassigned'),
+          if (info.customerMobile.isNotEmpty) _infoRow('Mobile', '+91 ${info.customerMobile}'),
+          if (info.customerEmail.isNotEmpty) _infoRow('Email', info.customerEmail),
+          if (discomUsc.isNotEmpty) _infoRow('DISCOM / USC', discomUsc),
+          if (tariffPhase.isNotEmpty) _infoRow('Tariff / Phase', tariffPhase),
+          if (info.inverterModel.isNotEmpty) _infoRow('Inverter Model', info.inverterModel),
+          if (info.panelBrand.isNotEmpty) _infoRow('Panels', info.panelBrand),
+          if (info.portalUsername.isNotEmpty) _infoRow('Portal Account', info.portalUsername),
+          if (info.notes.isNotEmpty) _infoRow('Notes', info.notes),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 112,
+              child: Text(k, style: TextStyle(color: C.mute, fontSize: 12, fontWeight: FontWeight.w600)),
+            ),
+            Expanded(
+              child: Text(v, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      );
 }

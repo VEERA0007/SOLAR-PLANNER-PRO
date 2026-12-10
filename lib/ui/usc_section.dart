@@ -79,6 +79,42 @@ class _UscSectionState extends State<UscSection> {
   String? error;
   String? notice;
   UscRecord? result;
+  String searchYearMonth = '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}';
+  bool hasCustomSearchMonth = false;
+
+  DateTime get _searchAnchorDate {
+    final parts = searchYearMonth.split('-');
+    if (parts.length == 2) {
+      final y = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (y != null && m != null && m >= 1 && m <= 12) return DateTime(y, m, 1);
+    }
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, 1);
+  }
+
+  List<String> get _searchMonthOptions {
+    final now = DateTime.now();
+    return [
+      for (var i = 0; i < 24; i++)
+        () {
+          final dt = DateTime(now.year, now.month - i, 1);
+          return '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+        }(),
+    ];
+  }
+
+  String _formatYearMonthLong(String ym) {
+    final parts = ym.split('-');
+    if (parts.length == 2) {
+      final y = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (y != null && m != null && m >= 1 && m <= 12) {
+        return '${_monthNames[m - 1]} $y';
+      }
+    }
+    return ym;
+  }
 
   @override
   void initState() {
@@ -184,6 +220,8 @@ class _UscSectionState extends State<UscSection> {
         discom: d,
         captcha: needsCaptcha && captchaId != null ? captcha.text.trim() : null,
         captchaId: needsCaptcha ? captchaId : null,
+        anchorYearMonth: searchYearMonth,
+        useCustomAnchor: hasCustomSearchMonth,
       );
       if (!mounted) return;
       setState(() {
@@ -414,12 +452,13 @@ class _UscSectionState extends State<UscSection> {
     ]);
   }
 
-  /// "4-State DISCOM Portal Interlink": state chips, 13-month range, DISCOM buttons.
+  /// "4-State DISCOM Portal Interlink": state chips, 12-month Search Month range, DISCOM buttons.
   Widget _interlink() {
     final d = _d;
-    final now = DateTime.now();
-    final end = DateTime(now.year, now.month);
-    final start = DateTime(now.year, now.month - 12);
+    final end = _searchAnchorDate;
+    final start = DateTime(end.year, end.month - 11, 1);
+    final options = _searchMonthOptions;
+    final selectedOpt = options.contains(searchYearMonth) ? searchYearMonth : options.first;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
@@ -439,21 +478,36 @@ class _UscSectionState extends State<UscSection> {
             Row(children: [
               Icon(Icons.schedule, color: C.amber, size: 18),
               const SizedBox(width: 8),
-              Expanded(child: Text('13-Mo Range: ${_monthLabel(start)} to ${_monthLabel(end)}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF9A4A00)))),
+              Expanded(child: Text('12-Mo Range: ${_monthLabel(end)} → ${_monthLabel(start)}', style: TextStyle(fontWeight: FontWeight.w800, color: C.dark ? C.amber : const Color(0xFF9A4A00)))),
             ]),
             const SizedBox(height: 8),
-            uscPill('12 Mo + Current (13 Mo)', C.orange, solid: true),
+            uscPill('12 Months (Search → Last)', C.orange, solid: true),
             const SizedBox(height: 10),
             Row(children: [
-              Expanded(child: Text('Searching End Month:', style: TextStyle(color: C.orange, fontWeight: FontWeight.w800))),
+              Expanded(child: Text('Search Month:', style: TextStyle(color: C.orange, fontWeight: FontWeight.w800))),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                 decoration: BoxDecoration(color: C.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: C.amber.withValues(alpha: .6))),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('${_monthNames[now.month - 1]} ${now.year}', style: const TextStyle(fontWeight: FontWeight.w800)),
-                  const SizedBox(width: 6),
-                  Icon(Icons.expand_more, size: 18, color: C.mute),
-                ]),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: selectedOpt,
+                    isDense: true,
+                    dropdownColor: C.card,
+                    icon: Icon(Icons.expand_more, size: 18, color: C.mute),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: C.text),
+                    items: [
+                      for (final ym in options)
+                        DropdownMenuItem<String>(value: ym, child: Text(_formatYearMonthLong(ym))),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() {
+                        searchYearMonth = v;
+                        hasCustomSearchMonth = true;
+                      });
+                    },
+                  ),
+                ),
               ),
             ]),
           ]),
@@ -580,11 +634,16 @@ class _UscSectionState extends State<UscSection> {
             Column(children: [
               IconButton(
                 tooltip: 'Fetch again',
-                onPressed: () => setState(() {
-                  result = null;
-                  captcha.clear();
-                  notice = 'Type the ${r.discom.code} captcha and tap Fetch to refresh.';
-                }),
+                onPressed: busy
+                    ? null
+                    : () {
+                        setState(() {
+                          captcha.clear();
+                          captchaId = null;
+                          captchaImage = null;
+                        });
+                        _fetch();
+                      },
                 icon: Icon(Icons.refresh, color: C.mute),
               ),
               OutlinedButton(
@@ -598,9 +657,9 @@ class _UscSectionState extends State<UscSection> {
       if (r.bill != null) ...[const SizedBox(height: 12), _officialBill(r)],
       const SizedBox(height: 12),
       Row(children: [
-        Expanded(child: _avgCard('12-Mo Verified Avg Units', '${r.avgUnits.round()} kWh', 'Total (${_range(r)}): ${groupIndian(r.totalUnits12.round())} kWh', C.amber)),
+        Expanded(child: _avgCard('12-Mo Verified Avg Units', '${_unitsExact(r.avgUnits)} kWh', 'Total (${_range(r)}): ${_unitsExact(r.totalUnits12)} kWh', C.amber)),
         const SizedBox(width: 10),
-        Expanded(child: _avgCard('12-Mo Verified Avg Bill', '₹${groupIndian(r.avgBill.round())}', 'Period ${_money2(r.totalBill12)} · Peak ${_peak(r)}', C.green)),
+        Expanded(child: _avgCard('12-Mo Verified Avg Bill', _money2(r.avgBill), 'Period ${_money2(r.totalBill12)} · Peak ${_peak(r)}', C.green)),
       ]),
       const SizedBox(height: 12),
       Row(children: [
@@ -621,8 +680,8 @@ class _UscSectionState extends State<UscSection> {
           ),
           const SizedBox(height: 6),
           Row(children: [
-            Expanded(child: Text('#1 Verified: ${ledger.isEmpty ? '' : ledger.first.month}', style: TextStyle(color: C.mute, fontSize: 12))),
-            Text('Latest: ${ledger.isEmpty ? '' : ledger.last.month}', style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12)),
+            Expanded(child: Text('Last (12th): ${ledger.isEmpty ? '' : ledger.first.month}', style: TextStyle(color: C.mute, fontSize: 12))),
+            Text('Search Month: ${ledger.isEmpty ? '' : ledger.last.month}', style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12)),
           ]),
         ]),
       ),
@@ -650,7 +709,7 @@ class _UscSectionState extends State<UscSection> {
           style: FilledButton.styleFrom(backgroundColor: C.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
           onPressed: () => widget.onApply(r),
           child: Text(
-            'Synced (${_range(r)}): ${r.avgUnits.round()} kWh/mo · ₹${groupIndian(r.avgBill.round())}/mo',
+            'Synced (${_range(r)}): ${_unitsExact(r.avgUnits)} kWh/mo · ${_money2(r.avgBill)}/mo',
             textAlign: TextAlign.center,
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
@@ -673,42 +732,51 @@ class _UscSectionState extends State<UscSection> {
           ),
         ]),
         const SizedBox(height: 10),
-        Text('Bill #${b.billNo}', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800)),
+        if (b.billNo.isNotEmpty) Text('Bill #${b.billNo}', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text('${b.billUnits.round()} kWh · ₹${groupIndian(b.billAmount.round())}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 28)),
+          child: Text('${_unitsExact(b.billUnits)} kWh · ${_money2(b.billAmount)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 28)),
         ),
-        Text('${r.consumerName} · USC ${r.usc}', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800)),
+        Text('${r.consumerName.isNotEmpty ? r.consumerName : 'Verified Consumer'} · USC ${r.usc}', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
-        Text('ERO: ${b.ero} · Sec: ${b.section} · Meter: ${b.meterNo}', style: TextStyle(color: C.mute, fontSize: 12.5)),
+        Text(
+          [
+            if (b.ero.isNotEmpty) 'ERO: ${b.ero}',
+            if (b.section.isNotEmpty) 'Sec: ${b.section}',
+            if (b.meterNo.isNotEmpty) 'Meter: ${b.meterNo}',
+          ].join(' · '),
+          style: TextStyle(color: C.mute, fontSize: 12.5),
+        ),
         if (r.address.isNotEmpty) Text(r.address, style: TextStyle(color: C.mute, fontSize: 12.5)),
         const Divider(height: 22),
-        _kv2('Category', b.category, 'Load/Phase', b.loadPhase),
-        _kv2('Meter', b.meterReading, 'Bill Date', b.billDate),
-        _kv2('Due Date', b.dueDate, 'Last Paid', b.lastPaid),
-        _kv2('Disconn. Date', b.disconnDate, 'Total Payable', '₹${groupIndian(b.totalPayable.round())}'),
-        const SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('GOVT BILL CHARGE BREAKUP (${r.discom.code} OFFICIAL API)', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800, fontSize: 12)),
-            const SizedBox(height: 8),
-            Wrap(spacing: 12, runSpacing: 8, children: [
-              for (final c in b.charges)
-                SizedBox(
-                  width: 140,
-                  child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Flexible(child: Text(c.label, style: TextStyle(color: C.mute, fontSize: 12.5))),
-                    Text(c.amount.toStringAsFixed(2), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                  ]),
-                ),
+        _kv2('Category', b.category.isNotEmpty ? b.category : '—', 'Load/Phase', b.loadPhase.isNotEmpty ? b.loadPhase : '—'),
+        _kv2('Meter', b.meterReading.isNotEmpty ? b.meterReading : '—', 'Bill Date', b.billDate.isNotEmpty ? b.billDate : '—'),
+        _kv2('Due Date', b.dueDate.isNotEmpty ? b.dueDate : '—', 'Last Paid', b.lastPaid.isNotEmpty ? b.lastPaid : '—'),
+        _kv2('Disconn. Date', b.disconnDate.isNotEmpty ? b.disconnDate : '—', 'Total Payable', _money2(b.totalPayable)),
+        if (b.charges.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.line)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('GOVT BILL CHARGE BREAKUP (${r.discom.code} OFFICIAL API)', style: TextStyle(color: C.blue, fontWeight: FontWeight.w800, fontSize: 12)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 12, runSpacing: 8, children: [
+                for (final c in b.charges)
+                  SizedBox(
+                    width: 148,
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Flexible(child: Text(c.label, style: TextStyle(color: C.mute, fontSize: 12.5))),
+                      Text(_money2(c.amount), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                    ]),
+                  ),
+              ]),
             ]),
-          ]),
-        ),
+          ),
+        ],
       ]),
     );
   }
@@ -762,20 +830,24 @@ class _UscSectionState extends State<UscSection> {
               if (m.present) uscPill('Present', C.sky) else if (m.onPortal) uscPill('Govt', C.green),
             ]),
           ),
-          Expanded(flex: 3, child: Text(m.onPortal ? '${m.units.round()} kWh' : '0', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))),
+          Expanded(flex: 3, child: Text(m.onPortal ? '${_unitsExact(m.units)} kWh' : '—', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.w700))),
           Expanded(
             flex: 3,
-            child: Text(m.onPortal ? '₹${groupIndian(m.bill.round())}' : '₹0', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w800, color: C.green)),
+            child: Text(m.onPortal ? _money2(m.bill) : '—', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w800, color: m.onPortal ? C.green : C.mute)),
           ),
         ]),
         if (m.onPortal) ...[
           const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.only(left: 22),
-            child: Wrap(spacing: 12, children: [
-              Text('Bill: ₹${groupIndian(m.bill.round())}', style: TextStyle(color: C.mute, fontSize: 12)),
-              Text('Paid: ₹${groupIndian(m.paid.round())}', style: TextStyle(color: C.green, fontSize: 12, fontWeight: FontWeight.w700)),
-              Text('Bal: ₹${groupIndian(m.balance.round())}', style: TextStyle(color: C.mute, fontSize: 12)),
+            child: Wrap(spacing: 12, runSpacing: 4, children: [
+              Text('Bill: ${_money2(m.bill)}', style: TextStyle(color: C.mute, fontSize: 12)),
+              if (m.arrears.abs() > 0.001)
+                Text('Arrears: ${_money2(m.arrears)}', style: TextStyle(color: C.amber, fontSize: 12, fontWeight: FontWeight.w700)),
+              Text('Paid: ${_money2(m.paid)}', style: TextStyle(color: C.green, fontSize: 12, fontWeight: FontWeight.w700)),
+              if (m.adjust.abs() > 0.001)
+                Text('Adj: ${_money2(m.adjust)}', style: TextStyle(color: C.blue, fontSize: 12)),
+              Text('Bal: ${_money2(m.balance)}', style: TextStyle(color: C.mute, fontSize: 12)),
             ]),
           ),
         ],
@@ -883,7 +955,7 @@ class _UscSectionState extends State<UscSection> {
   String _range(UscRecord r) {
     final l = r.last12;
     if (l.isEmpty) return '';
-    return '${l.first.month} to ${l.last.month}';
+    return '${l.last.month} → ${l.first.month}';
   }
 
   String _peak(UscRecord r) {
@@ -896,9 +968,18 @@ class _UscSectionState extends State<UscSection> {
     return best.month;
   }
 
+  String _unitsExact(double v) {
+    if (!v.isFinite) return '0';
+    if ((v - v.roundToDouble()).abs() < 0.005) return groupIndian(v.round());
+    return v.toStringAsFixed(1);
+  }
+
   String _money2(double v) {
-    final paise = (v * 100).round();
-    return '₹${groupIndian(paise ~/ 100)}.${(paise % 100).toString().padLeft(2, '0')}';
+    if (!v.isFinite) return '₹0.00';
+    final neg = v < 0;
+    final paise = (v.abs() * 100).round();
+    final formatted = '₹${groupIndian(paise ~/ 100)}.${(paise % 100).toString().padLeft(2, '0')}';
+    return neg ? '-$formatted' : formatted;
   }
 
   String _stamp(DateTime t) {
@@ -960,7 +1041,7 @@ class UscHistory extends StatelessWidget {
             ),
           ]),
           const SizedBox(height: 6),
-          Text('${s.consumerName.isEmpty ? 'Consumer' : s.consumerName} · Avg ${s.avgUnits.round()} kWh/mo · ₹${groupIndian(s.avgBill.round())}/mo',
+          Text('${s.consumerName.isEmpty ? 'Consumer' : s.consumerName} · Avg ${s.avgUnits.toStringAsFixed(s.avgUnits == s.avgUnits.roundToDouble() ? 0 : 1)} kWh/mo · ₹${groupIndian((s.avgBill.abs() * 100).round() ~/ 100)}.${((s.avgBill.abs() * 100).round() % 100).toString().padLeft(2, '0')}/mo',
               style: TextStyle(color: C.mute, fontSize: 12.5)),
           const SizedBox(height: 10),
           Row(children: [
@@ -987,5 +1068,17 @@ class UscHistory extends StatelessWidget {
   }
 }
 
-/// Official portal page for each DISCOM. Null means not confirmed yet, so no link is shown.
-String? portalUrlFor(UscDiscom d) => null;
+/// Official portal page for each DISCOM.
+String? portalUrlFor(UscDiscom d) => switch (d.code.toUpperCase()) {
+      'TGSPDCL' || 'TSSPDCL' => 'https://tgsouthernpower.org/billinginfo',
+      'TGNPDCL' || 'TSNPDCL' => 'https://tgnpdcl.com/OnlineBillEnquiry',
+      'APEPDCL' => 'https://www.apeasternpower.com/viewBillDetails',
+      'APSPDCL' => 'https://apspdcl.in/ConsumerDashboard/serviceDetails.jsp',
+      'APCPDCL' => 'https://portal.apcpdcl.in/billing/billhistory',
+      'TPNODL' => 'https://www.tpnorthernodisha.com/',
+      'TPCODL' => 'https://www.tpcentralodisha.com/',
+      'TPSODL' => 'https://www.tpsouthernodisha.com/',
+      'TPWODL' => 'https://www.tpwesternodisha.com/',
+      'CSPDCL' => 'https://cspdcl.co.in/cseb/billPayment.aspx',
+      _ => null,
+    };

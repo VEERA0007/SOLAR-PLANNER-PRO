@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 /// Single month entry returned by a live DISCOM / USC lookup.
@@ -8,11 +9,26 @@ class UscMonthEntry {
   final double units;
   final double amount;
   final bool verified;
+  final double arrears;
+  final double paid;
+  final double adjust;
+  final double balance;
+  final bool present;
+  final String receiptNo;
+  final String paidDate;
+
   const UscMonthEntry({
     required this.month,
     required this.units,
     required this.amount,
     this.verified = false,
+    this.arrears = 0,
+    this.paid = 0,
+    this.adjust = 0,
+    this.balance = 0,
+    this.present = false,
+    this.receiptNo = '',
+    this.paidDate = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -20,14 +36,35 @@ class UscMonthEntry {
         'units': units,
         'amount': amount,
         'verified': verified,
+        'arrears': arrears,
+        'paid': paid,
+        'adjust': adjust,
+        'balance': balance,
+        'present': present,
+        if (receiptNo.isNotEmpty) 'receiptNo': receiptNo,
+        if (paidDate.isNotEmpty) 'paidDate': paidDate,
       };
 
-  factory UscMonthEntry.fromJson(Map<String, dynamic> j) => UscMonthEntry(
-        month: (j['shortLabel'] ?? j['month'] ?? j['label'] ?? j['billMonth'] ?? '').toString(),
-        units: ((j['unitsKwh'] ?? j['units'] ?? j['kwh'] ?? 0) as num?)?.toDouble() ?? 0,
-        amount: ((j['billAmountInr'] ?? j['billInr'] ?? j['amount'] ?? j['bill'] ?? 0) as num?)?.toDouble() ?? 0,
-        verified: (j['isVerifiedPortalData'] as bool?) ?? (j['verified'] as bool?) ?? false,
-      );
+  factory UscMonthEntry.fromJson(Map<String, dynamic> j) {
+    double numVal(dynamic v) {
+      if (v is num) return v.isFinite ? v.toDouble() : 0;
+      if (v is String) return double.tryParse(v.replaceAll(',', '').trim()) ?? 0;
+      return 0;
+    }
+    return UscMonthEntry(
+      month: (j['shortLabel'] ?? j['month'] ?? j['label'] ?? j['billMonth'] ?? '').toString(),
+      units: numVal(j['unitsKwh'] ?? j['units'] ?? j['kwh'] ?? 0),
+      amount: numVal(j['billAmountInr'] ?? j['demandInr'] ?? j['billInr'] ?? j['amount'] ?? j['bill'] ?? 0),
+      verified: (j['isVerifiedPortalData'] as bool?) ?? (j['verified'] as bool?) ?? (j['onPortal'] as bool?) ?? false,
+      arrears: numVal(j['openingBalanceInr'] ?? j['arrears'] ?? j['arrearAmount'] ?? 0),
+      paid: numVal(j['paidInr'] ?? j['paid'] ?? j['paidAmountInr'] ?? 0),
+      adjust: numVal(j['adjustmentInr'] ?? j['adjust'] ?? 0),
+      balance: numVal(j['closingBalanceInr'] ?? j['balance'] ?? 0),
+      present: (j['isCurrentBill'] as bool?) ?? (j['present'] as bool?) ?? false,
+      receiptNo: (j['receiptNo'] ?? '').toString().trim(),
+      paidDate: (j['paidDate'] ?? '').toString().trim(),
+    );
+  }
 }
 
 /// Live CAPTCHA challenge returned by DISCOM portals such as TGSPDCL.
@@ -101,6 +138,14 @@ class UscBillResult {
   final String dueDate;
   final String eroName;
   final String tariffCategory;
+  final String sectionName;
+  final String meterReading;
+  final String lastPaid;
+  final String disconnDate;
+  final double billUnits;
+  final double billAmount;
+  final double totalPayable;
+  final List<Map<String, dynamic>> charges;
 
   const UscBillResult({
     required this.ok,
@@ -131,6 +176,14 @@ class UscBillResult {
     this.dueDate = '',
     this.eroName = '',
     this.tariffCategory = '',
+    this.sectionName = '',
+    this.meterReading = '',
+    this.lastPaid = '',
+    this.disconnDate = '',
+    this.billUnits = 0,
+    this.billAmount = 0,
+    this.totalPayable = 0,
+    this.charges = const [],
   });
 
   bool get needsCaptcha => verificationStep == 'captcha_required' && captchaChallenge != null;
@@ -423,8 +476,10 @@ class BackendService {
   /// `--dart-define=SOLAR_API_BASE_URL=https://your-server.onrender.com`.
   static const String kDefaultBackendUrl = String.fromEnvironment(
     'SOLAR_API_BASE_URL',
-    defaultValue: '',
+    defaultValue: 'https://ais-pre-ybq5tb4635xswakw3kx5n2-994341374433.asia-east1.run.app',
   );
+  static const String kFallbackBackendUrl =
+      'https://ais-dev-ybq5tb4635xswakw3kx5n2-994341374433.asia-east1.run.app';
 
   static const String _tgspdclPublicKey = 'TGSWpDcL2025XkNpMqRvFzAcYeUhBsJ3';
 
@@ -577,6 +632,8 @@ class BackendService {
     String? captchaAnswer,
     String? mobileNumber,
     String connectionType = 'AUTO',
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
   }) async {
     final normalizedUsc = usc.trim().toUpperCase();
     final effectiveConn = connectionType.toUpperCase() == 'HT' ||
@@ -584,7 +641,9 @@ class BackendService {
         ? 'HT'
         : 'LT';
 
-    final base = cleanBaseUrl(rawBaseUrl);
+    final configuredBase = cleanBaseUrl(rawBaseUrl);
+    final webOrigin = (kIsWeb && Uri.base.scheme.startsWith('http')) ? cleanBaseUrl(Uri.base.origin) : '';
+    final base = configuredBase.isNotEmpty ? configuredBase : webOrigin;
     if (base.isNotEmpty) {
       final proxyRes = await _fetchUscViaBackend(
         base: base,
@@ -597,6 +656,8 @@ class BackendService {
         captchaAnswer: captchaAnswer,
         mobileNumber: mobileNumber,
         connectionType: effectiveConn,
+        anchorYearMonth: anchorYearMonth,
+        useCustomAnchor: useCustomAnchor,
       );
       if (proxyRes != null) return proxyRes;
     }
@@ -612,7 +673,30 @@ class BackendService {
       captchaAnswer: captchaAnswer,
       mobileNumber: mobileNumber,
       connectionType: effectiveConn,
+      anchorYearMonth: anchorYearMonth,
+      useCustomAnchor: useCustomAnchor,
     );
+  }
+
+  static List<Map<String, dynamic>> _extractChargeLines(Map<String, dynamic> liveBill) {
+    final out = <Map<String, dynamic>>[];
+    void addLine(String label, dynamic rawVal, {bool allowZero = false}) {
+      final v = _optDouble(rawVal);
+      if (v != null && (allowZero || v.abs() > 0.001)) {
+        out.add({'label': label, 'amount': _r2(v)});
+      }
+    }
+    addLine('Energy Chg', liveBill['energyChargesInr']);
+    addLine('Fixed Chg', liveBill['fixedChargesInr']);
+    addLine('Customer Chg', liveBill['customerChargesInr']);
+    addLine('Elect. Duty', liveBill['electricityDutyInr']);
+    addLine('FPPCA / Fuel', liveBill['fppcaChargesInr']);
+    addLine('Subsidy', liveBill['subsidyInr']);
+    addLine('Arrears', liveBill['arrearsInr']);
+    addLine('Surcharge', liveBill['surchargeInr']);
+    addLine('Int. / ACD', liveBill['interestInr'] ?? liveBill['acdDueInr']);
+    addLine('Misc / Other', liveBill['otherChargesInr']);
+    return out;
   }
 
   static Future<UscBillResult?> _fetchUscViaBackend({
@@ -626,6 +710,8 @@ class BackendService {
     String? captchaAnswer,
     String? mobileNumber,
     String connectionType = 'LT',
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
   }) async {
     try {
       final resolvedPortal = resolvePortalUrl(discomId, portalUrl);
@@ -640,9 +726,14 @@ class BackendService {
         'billHistoryUrl': resolvedPortal,
         'category': category,
         'connectionType': isHt ? 'HT' : 'LT',
+        'serviceVoltageType': isHt ? 'HT' : 'LT',
         'htMode': isHt,
         'requestedMonths': 12,
       };
+      if (anchorYearMonth != null && anchorYearMonth.trim().isNotEmpty) {
+        payload['anchorYearMonth'] = anchorYearMonth.trim();
+        payload['useCustomAnchor'] = useCustomAnchor;
+      }
       if (captchaId != null && captchaId.isNotEmpty) payload['captchaId'] = captchaId;
       if (captchaAnswer != null && captchaAnswer.isNotEmpty) payload['captchaAnswer'] = captchaAnswer.trim();
       if (mobileNumber != null && mobileNumber.isNotEmpty) payload['mobileNumber'] = mobileNumber.trim();
@@ -653,7 +744,7 @@ class BackendService {
             headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
             body: jsonEncode(payload),
           )
-          .timeout(const Duration(seconds: 26));
+          .timeout(const Duration(seconds: 28));
 
       final dynamic raw = jsonDecode(resp.body);
       if (raw is! Map) return null;
@@ -680,7 +771,7 @@ class BackendService {
           connectionType: resolvedConnType,
           verificationStep: 'captcha_required',
           captchaChallenge: captcha,
-          message: (j['message'] ?? j['error'] ?? 'Enter the security code shown above to fetch your live bill.').toString(),
+          message: (j['message'] ?? j['error'] ?? 'Enter the security code shown above to fetch your live 12-month bill history.').toString(),
         );
       }
 
@@ -711,29 +802,24 @@ class BackendService {
       final consumer = (j['consumer'] is Map) ? (j['consumer'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
       final rawHist = (j['usage12Months'] ?? j['history'] ?? j['monthlyHistory'] ?? j['bills'] ?? const []) as List;
 
+      // Preserve ALL 12 rolling slots (including ₹0 / 0 kWh verified months & unbilled months)
       final history = rawHist
           .whereType<Map>()
           .map((e) => UscMonthEntry.fromJson(e.cast<String, dynamic>()))
-          .where((e) => e.units > 0 || e.amount > 0)
           .toList();
 
       double avgUnits = _toDouble(j['averageMonthlyUnits'] ?? j['avgMonthlyUnits'] ?? j['monthlyUnits']);
       double avgBill = _toDouble(j['averageMonthlyBill'] ?? j['avgMonthlyBill'] ?? j['monthlyBill']);
 
-      if (avgUnits <= 0 && history.isNotEmpty) {
-        final withUnits = history.where((e) => e.units > 0).toList();
-        if (withUnits.isNotEmpty) {
-          avgUnits = withUnits.fold(0.0, (a, e) => a + e.units) / withUnits.length;
-        }
+      final verifiedRows = history.where((e) => e.verified && (e.units > 0 || e.amount > 0)).toList();
+      if (avgUnits <= 0 && verifiedRows.isNotEmpty) {
+        avgUnits = _r2(verifiedRows.fold(0.0, (a, e) => a + e.units) / verifiedRows.length);
       }
       if (avgUnits <= 0) avgUnits = _toDouble(liveBill['unitsKwh']);
-      if (avgBill <= 0 && history.isNotEmpty) {
-        final withAmt = history.where((e) => e.amount > 0).toList();
-        if (withAmt.isNotEmpty) {
-          avgBill = withAmt.fold(0.0, (a, e) => a + e.amount) / withAmt.length;
-        }
+      if (avgBill <= 0 && verifiedRows.isNotEmpty) {
+        avgBill = _r2(verifiedRows.fold(0.0, (a, e) => a + e.amount) / verifiedRows.length);
       }
-      if (avgBill <= 0) avgBill = _toDouble(liveBill['billAmountInr']);
+      if (avgBill <= 0) avgBill = _toDouble(liveBill['billAmountInr'] ?? liveBill['currentMonthDemandInr']);
 
       final consumerName = (liveBill['consumerName'] ?? j['consumerName'] ?? consumer['name'] ?? '').toString();
       final address = (liveBill['consumerAddress'] ?? j['address'] ?? consumer['address'] ?? '').toString();
@@ -750,9 +836,43 @@ class BackendService {
       final meterNo = (liveBill['meterNumber'] ?? liveBill['meterNo'] ?? '').toString();
       final dueDate = (liveBill['dueDate'] ?? '').toString();
       final eroName = (liveBill['eroName'] ?? liveBill['circleName'] ?? '').toString();
+      final sectionName = (liveBill['sectionName'] ?? liveBill['eroSection'] ?? '').toString();
       final tariffCategory = (liveBill['tariffCategory'] ?? liveBill['category'] ?? j['tariffCategory'] ?? '').toString();
+      final disconnDate = (liveBill['disconnectionDate'] ?? '').toString();
 
-      final hasData = avgUnits > 0 || avgBill > 0;
+      final openRdg = _optDouble(liveBill['openingReading']);
+      final closeRdg = _optDouble(liveBill['closingReading']);
+      final bDays = _optDouble(liveBill['billingDays']);
+      final meterRdgParts = <String>[];
+      if (openRdg != null && closeRdg != null) {
+        meterRdgParts.add('${openRdg.toStringAsFixed(0)} → ${closeRdg.toStringAsFixed(0)}');
+      } else if (closeRdg != null) {
+        meterRdgParts.add(closeRdg.toStringAsFixed(0));
+      }
+      if (bDays != null && bDays > 0) {
+        meterRdgParts.add('${bDays.toStringAsFixed(0)} days');
+      }
+      final meterReading = meterRdgParts.join(' · ');
+
+      final paidAmt = _optDouble(liveBill['paidAmountInr']);
+      final paidDt = (liveBill['paidDate'] ?? '').toString().trim();
+      final lastPaidParts = <String>[];
+      if (paidAmt != null && paidAmt > 0) lastPaidParts.add('₹${paidAmt.toStringAsFixed(2)}');
+      if (paidDt.isNotEmpty) lastPaidParts.add(paidDt);
+      final lastPaid = lastPaidParts.join(' · ');
+
+      final exactBillUnits = _toDouble(liveBill['unitsKwh']);
+      final exactBillAmt = _r2(_toDouble(liveBill['billAmountInr'] ?? liveBill['currentMonthDemandInr']));
+      final exactTotalDue = _r2(_toDouble(liveBill['totalDueInr'] ?? liveBill['billAmountInr'] ?? liveBill['currentMonthDemandInr']));
+      final charges = _extractChargeLines(liveBill);
+
+      final hasData = avgUnits > 0 ||
+          avgBill > 0 ||
+          exactBillUnits > 0 ||
+          exactBillAmt > 0 ||
+          consumerName.isNotEmpty ||
+          history.any((e) => e.verified);
+
       return UscBillResult(
         ok: hasData,
         usc: (j['uscNumber'] ?? usc).toString(),
@@ -760,8 +880,8 @@ class BackendService {
         discomName: (j['discomName'] ?? liveBill['sourcePortal'] ?? discomId.toUpperCase()).toString(),
         consumerName: consumerName,
         address: address,
-        avgMonthlyUnits: avgUnits,
-        avgMonthlyBill: avgBill,
+        avgMonthlyUnits: _r2(avgUnits),
+        avgMonthlyBill: _r2(avgBill),
         contractedLoadKw: contractedLoadKw,
         phaseType: phaseType,
         billDate: billDate,
@@ -782,6 +902,14 @@ class BackendService {
         dueDate: dueDate,
         eroName: eroName,
         tariffCategory: tariffCategory,
+        sectionName: sectionName,
+        meterReading: meterReading,
+        lastPaid: lastPaid,
+        disconnDate: disconnDate,
+        billUnits: exactBillUnits > 0 ? exactBillUnits : _r2(avgUnits),
+        billAmount: exactBillAmt > 0 ? exactBillAmt : _r2(avgBill),
+        totalPayable: exactTotalDue > 0 ? exactTotalDue : (exactBillAmt > 0 ? exactBillAmt : _r2(avgBill)),
+        charges: charges,
       );
     } catch (_) {
       return null; // Fall back to direct DISCOM fetch
@@ -800,6 +928,8 @@ class BackendService {
     String? captchaAnswer,
     String? mobileNumber,
     String connectionType = 'LT',
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
   }) async {
     final dc = discomId.toLowerCase().trim();
     final isHt = connectionType.toUpperCase() == 'HT' || isHtServiceCode(usc);
@@ -817,10 +947,17 @@ class BackendService {
         stateId: stateId,
         captchaId: captchaId,
         captchaAnswer: captchaAnswer,
+        anchorYearMonth: anchorYearMonth,
+        useCustomAnchor: useCustomAnchor,
       );
     }
     if (dc == 'tgnpdcl' || dc == 'tsnpdcl') {
-      return _fetchTgnpdclDirect(usc: usc, stateId: stateId);
+      return _fetchTgnpdclDirect(
+        usc: usc,
+        stateId: stateId,
+        anchorYearMonth: anchorYearMonth,
+        useCustomAnchor: useCustomAnchor,
+      );
     }
     if (dc == 'apepdcl') {
       return _fetchApepdclDirect(usc: usc, stateId: stateId, isHt: isHt);
@@ -905,6 +1042,8 @@ class BackendService {
     required String stateId,
     String? captchaId,
     String? captchaAnswer,
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
   }) async {
     var lookupToken = '';
 
@@ -965,57 +1104,142 @@ class BackendService {
     final results = await Future.wait<http.Response?>([
       _safeGet(Uri.parse('https://tgsouthernpower.org/api/public/bill/download/$encodedUsc'), hdrs),
       _safeGet(Uri.parse('https://tgsouthernpower.org/api/public/bill/history?uscno=$encodedUsc'), hdrs),
+      if (lookupToken.isNotEmpty)
+        _safeGet(Uri.parse('https://tgsouthernpower.org/api/public/bill-enquiry?uscno=$encodedUsc'), hdrs)
+      else
+        Future<http.Response?>.value(null),
     ]);
     final dlResp = results[0];
     final histResp = results[1];
+    final enqResp = results[2];
 
-    // Parse 12-month history array
-    final history = <UscMonthEntry>[];
+    // Parse full 12-month history array (unwrapping both raw List and { data: [...] })
+    final rawHistory = <UscMonthEntry>[];
     if (histResp != null && histResp.statusCode == 200) {
       try {
-        final rawHist = jsonDecode(histResp.body);
-        if (rawHist is List) {
-          for (final item in rawHist.whereType<Map>()) {
-            final m = item.cast<String, dynamic>();
-            final month = (m['BILLMONTH'] ?? m['billmonth'] ?? m['MONTH'] ?? m['month'] ?? '').toString().trim();
-            final u = _toDouble(m['UNITS'] ?? m['units'] ?? m['BILLEDUNITS'] ?? m['BILLED_UNITS'] ?? m['KWH']);
-            final amt = _toDouble(m['DEMAND'] ?? m['demand'] ?? m['CURDEMAND'] ?? m['BILLAMT'] ?? m['TOTAMT'] ?? m['NETAMT']);
-            if (u > 0 || amt > 0) {
-              history.add(UscMonthEntry(month: month.isNotEmpty ? month : 'Bill', units: u, amount: amt, verified: true));
-            }
+        final decoded = jsonDecode(histResp.body);
+        final list = decoded is List
+            ? decoded
+            : (decoded is Map
+                ? (decoded['data'] is List
+                    ? decoded['data'] as List
+                    : (decoded['history'] is List ? decoded['history'] as List : const []))
+                : const []);
+        for (final item in list.whereType<Map>()) {
+          final m = item.cast<String, dynamic>();
+          final month = _str(m['BILLMONTH'] ?? m['billmonth'] ?? m['MONTH'] ?? m['month'] ?? m['BILL_DATE']);
+          final u = _toDouble(m['UNITS'] ?? m['units'] ?? m['BILLEDUNITS'] ?? m['BILLED_UNITS'] ?? m['KWH']);
+          final amt = _r2(_toDouble(m['DEMAND'] ?? m['demand'] ?? m['CURDEMAND'] ?? m['BILLAMT'] ?? m['TOTAMT'] ?? m['NETAMT']));
+          final obal = _r2(_toDouble(m['OBAL'] ?? m['obal'] ?? m['ARREARS']));
+          final paid = _r2(_toDouble(m['PAID'] ?? m['paid'] ?? m['PAIDAMT']));
+          final adj = _r2(_toDouble(m['ADJST'] ?? m['adjst'] ?? m['ADJ']));
+          final cbal = _r2(_toDouble(m['CBAL'] ?? m['cbal'] ?? m['BALANCE']));
+          final prno = _str(m['PRNO'] ?? m['prno'] ?? m['RECEIPTNO']);
+          final prdt = _str(m['PRDT'] ?? m['prdt'] ?? m['PAIDDATE']);
+          if (month.isNotEmpty || u > 0 || amt > 0 || paid > 0) {
+            rawHistory.add(UscMonthEntry(
+              month: month.isNotEmpty ? month : 'Bill',
+              units: u,
+              amount: amt,
+              verified: true,
+              arrears: obal,
+              paid: paid,
+              adjust: adj,
+              balance: cbal,
+              receiptNo: prno,
+              paidDate: prdt,
+            ));
           }
         }
       } catch (_) {}
     }
 
-    // Parse current bill download payload
+    // Parse optional bill-enquiry metadata
+    Map<String, dynamic>? enqData;
+    if (enqResp != null && enqResp.statusCode == 200) {
+      final er = _tryJsonMap(enqResp.body);
+      enqData = (er?['data'] is Map) ? (er!['data'] as Map).cast<String, dynamic>() : er;
+    }
+
+    // Parse current bill download payload (full exact bill details + charge breakup)
     if (dlResp != null && dlResp.statusCode == 200) {
       final dlRaw = _tryJsonMap(dlResp.body);
       final dlData = (dlRaw?['data'] is Map) ? (dlRaw!['data'] as Map).cast<String, dynamic>() : dlRaw;
       if (dlData != null) {
-        final dlUnits = _toDouble(dlData['BLDUNITS'] ?? dlData['UNITS'] ?? dlData['BILLEDUNITS']);
-        final dlBill = _toDouble(dlData['BILLAMT'] ?? dlData['NETAMT'] ?? dlData['CURDEMAND'] ?? dlData['TOTALAMOUNT']);
-        final cname = _str(dlData['CTNAME'] ?? dlData['CUSTOMERNAME']);
-        final addr = _str(dlData['ADDRESS'] ?? dlData['CUSTOMERADD']);
-        final billDate = _str(dlData['BLDT'] ?? dlData['CTPRESENTDT']);
-        final loadKw = _optDouble(dlData['CTLOAD']);
-        final phaseNum = _toDouble(dlData['CTMTRPHASE']).round();
-        final phase = phaseNum == 3 ? 'three_phase' : (phaseNum == 1 ? 'single_phase' : '');
+        final dlUnits = _toDouble(dlData['BLDUNITS'] ?? dlData['UNITS'] ?? dlData['BILLEDUNITS'] ?? dlData['KWH']);
+        final dlBill = _r2(_toDouble(dlData['BILLAMT'] ?? dlData['NETAMT'] ?? dlData['CURDEMAND'] ?? dlData['TOTALAMOUNT'] ?? enqData?['CUR_DEMAND']));
+        final dlTotalDue = _r2(_toDouble(dlData['TOTAL_DUE'] ?? dlData['TOTDUE'] ?? dlData['TOTALDUE'] ?? dlData['NETAMT'] ?? dlBill));
+        final cname = _str(dlData['CTNAME'] ?? dlData['CUSTOMERNAME'] ?? enqData?['NAME']);
+        final addr = _str(dlData['ADDRESS'] ?? dlData['CUSTOMERADD'] ?? dlData['CTADD1']);
+        final billDate = _str(dlData['BLDT'] ?? dlData['CTPRESENTDT'] ?? dlData['BILLDATE'] ?? enqData?['BILL_DATE']);
+        final dueDate = _str(dlData['DUEDT'] ?? dlData['DUEDATE'] ?? enqData?['DUE_DATE']);
+        final disconnDate = _str(dlData['DISCONDT'] ?? dlData['DISCONDATE']);
+        final billNo = _str(dlData['CTBLNO'] ?? dlData['BILLNO'] ?? dlData['BLNO']);
+        final meterNo = _str(dlData['CTMTRNO'] ?? dlData['METERNO'] ?? dlData['MTRNO']);
+        final eroName = _str(dlData['CTERO'] ?? dlData['ERONAME'] ?? dlData['ERO']);
+        final sectionName = _str(dlData['CTSECNAME'] ?? dlData['SECNAME'] ?? dlData['SECTION']);
+        final category = _str(dlData['CTCAT'] ?? dlData['CATEGORY'] ?? dlData['CAT']);
+        final loadKw = _optDouble(dlData['CTLOAD'] ?? dlData['LOAD']);
+        final phaseNum = _toDouble(dlData['CTMTRPHASE'] ?? dlData['PHASE']).round();
+        final phase = phaseNum == 3 ? '3-Phase' : (phaseNum == 1 ? '1-Phase' : '');
 
-        if (dlUnits > 0 || dlBill > 0 || cname.isNotEmpty) {
-          if ((dlUnits > 0 || dlBill > 0) &&
-              !history.any((e) => e.month.toLowerCase() == billDate.toLowerCase() && billDate.isNotEmpty)) {
-            history.add(UscMonthEntry(
-              month: billDate.isNotEmpty ? billDate : 'Latest',
+        final openRdg = _optDouble(dlData['CTMTROPNRDG'] ?? dlData['OPNRDG']);
+        final closeRdg = _optDouble(dlData['CTMTRCLRDG'] ?? dlData['CLRDG']);
+        final bDays = _optDouble(dlData['NOOFDAYS'] ?? dlData['DAYS']);
+        final rdgParts = <String>[];
+        if (openRdg != null && closeRdg != null) {
+          rdgParts.add('${openRdg.toStringAsFixed(0)} → ${closeRdg.toStringAsFixed(0)}');
+        }
+        if (bDays != null && bDays > 0) rdgParts.add('${bDays.toStringAsFixed(0)} days');
+
+        final paidAmt = _optDouble(enqData?['PAID_AMT'] ?? dlData['PAIDAMT'] ?? dlData['LASTPAIDAMT']);
+        final paidDt = _str(enqData?['PAID_DATE'] ?? dlData['PAIDDT'] ?? dlData['LASTPAIDDT']);
+        final lastPaidParts = <String>[];
+        if (paidAmt != null && paidAmt > 0) lastPaidParts.add('₹${paidAmt.toStringAsFixed(2)}');
+        if (paidDt.isNotEmpty) lastPaidParts.add(paidDt);
+
+        final charges = <Map<String, dynamic>>[];
+        void addChg(String label, dynamic rawV) {
+          final v = _optDouble(rawV);
+          if (v != null && v.abs() > 0.001) charges.add({'label': label, 'amount': _r2(v)});
+        }
+        addChg('Energy Chg', dlData['BTENGCHG'] ?? dlData['ENGCHG']);
+        addChg('Fixed Chg', dlData['BTFIXCHG'] ?? dlData['FIXCHG']);
+        addChg('Customer Chg', dlData['BTCUSTCHG'] ?? dlData['CUSTCHG']);
+        addChg('Elect. Duty', dlData['BTELDTY'] ?? dlData['ELDTY']);
+        addChg('FPPCA / Fuel', dlData['BTFPPCA'] ?? dlData['FPPCA']);
+        addChg('Subsidy', dlData['BTSUBSIDY'] ?? dlData['SUBSIDY']);
+        addChg('Arrears', dlData['BTARREARS'] ?? dlData['ARREARS']);
+        addChg('Surcharge', dlData['BTSURCHG'] ?? dlData['SURCHG']);
+        addChg('Int. / ACD', dlData['BTACD'] ?? dlData['ACD'] ?? dlData['BTINT']);
+        addChg('Misc / Other', dlData['BTMISC'] ?? dlData['MISC']);
+
+        if (dlUnits > 0 || dlBill > 0 || cname.isNotEmpty || rawHistory.isNotEmpty) {
+          if (billDate.isNotEmpty &&
+              !rawHistory.any((e) => _parseMonthKey(e.month) == _parseMonthKey(billDate) && _parseMonthKey(billDate) != null)) {
+            rawHistory.add(UscMonthEntry(
+              month: billDate,
               units: dlUnits,
               amount: dlBill,
               verified: true,
+              present: true,
             ));
           }
-          final avgUnits = _averageUnits(history, dlUnits);
-          final avgBill = _averageBills(history, dlBill);
+          final aligned = _align12Months(
+            rawHistory,
+            anchorYearMonth: anchorYearMonth,
+            useCustomAnchor: useCustomAnchor,
+          );
+          final verifiedOnly = aligned.where((e) => e.verified && (e.units > 0 || e.amount > 0)).toList();
+          final avgUnits = verifiedOnly.isNotEmpty
+              ? _r2(verifiedOnly.fold(0.0, (a, e) => a + e.units) / verifiedOnly.length)
+              : dlUnits;
+          final avgBill = verifiedOnly.isNotEmpty
+              ? _r2(verifiedOnly.fold(0.0, (a, e) => a + e.amount) / verifiedOnly.length)
+              : dlBill;
+          final verifiedCount = aligned.where((e) => e.verified).length;
           return UscBillResult(
-            ok: avgUnits > 0 || avgBill > 0,
+            ok: true,
             usc: _str(dlData['CTUKSCNO'] ?? dlData['UKSCNO']).isNotEmpty ? _str(dlData['CTUKSCNO'] ?? dlData['UKSCNO']) : usc,
             stateId: stateId,
             discomName: 'TGSPDCL',
@@ -1026,99 +1250,128 @@ class BackendService {
             contractedLoadKw: (loadKw != null && loadKw > 0) ? loadKw : null,
             phaseType: phase,
             billDate: billDate,
+            dueDate: dueDate,
+            disconnDate: disconnDate,
+            billNo: billNo,
+            meterNo: meterNo,
+            eroName: eroName,
+            sectionName: sectionName,
+            tariffCategory: category,
+            meterReading: rdgParts.join(' · '),
+            lastPaid: lastPaidParts.join(' · '),
+            billUnits: dlUnits,
+            billAmount: dlBill,
+            totalPayable: dlTotalDue > 0 ? dlTotalDue : dlBill,
+            charges: charges,
             ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
-            history: history,
+            history: aligned,
             verificationStep: 'none',
             sourceLabel: 'TGSPDCL Direct API',
-            message: 'Fetched ${history.length} verified months directly from TGSPDCL.',
+            message: 'Fetched $verifiedCount/12 verified months directly from TGSPDCL.',
           );
         }
       }
     }
 
-    // Check /api/public/bill to see if CAPTCHA (HTTP 428) is required
+    // Check /api/public/bill or HTTP 428 CAPTCHA requirement
+    final any428 = (dlResp?.statusCode == 428) || (histResp?.statusCode == 428);
     try {
-      final billResp = await http
-          .get(Uri.parse('https://tgsouthernpower.org/api/public/bill?uscno=$encodedUsc'), headers: hdrs)
-          .timeout(const Duration(seconds: 10));
+      final billResp = any428
+          ? null
+          : await http
+              .get(Uri.parse('https://tgsouthernpower.org/api/public/bill?uscno=$encodedUsc'), headers: hdrs)
+              .timeout(const Duration(seconds: 10));
 
-      if (billResp.statusCode == 428) {
-        // Zero-CAPTCHA direct fallback via Official TGSPDCL Online Pay Gateway (same direct flow as TGNPDCL)
-        final ebRes = await _fetchTgspdclViaEasebuzzDirect(usc, stateId, history);
-        if (ebRes != null && (ebRes.ok || ebRes.verificationStep == 'not_found')) {
+      if (any428 || (billResp != null && billResp.statusCode == 428)) {
+        // CRITICAL: Always surface official TGSPDCL CAPTCHA first so the user unlocks exact 12-month metered history + charge breakup!
+        // Query Easebuzz in parallel only to validate USC existence & show consumer name hint (or fallback if CAPTCHA image fails).
+        final probe = await Future.wait<dynamic>([
+          _fetchTgspdclCaptchaDirect(),
+          _fetchTgspdclViaEasebuzzDirect(usc, stateId, rawHistory, anchorYearMonth: anchorYearMonth, useCustomAnchor: useCustomAnchor),
+        ]);
+        final fresh = probe[0] as UscCaptchaChallenge?;
+        final ebRes = probe[1] as UscBillResult?;
+        if (ebRes != null && ebRes.verificationStep == 'not_found') {
           return ebRes;
         }
-        if (history.isNotEmpty) {
-          final avgU = _averageUnits(history, 0);
-          final avgB = _averageBills(history, 0);
+        if (fresh != null) {
+          final hintName = (ebRes != null && ebRes.consumerName.isNotEmpty) ? ' for ${ebRes.consumerName}' : '';
           return UscBillResult(
-            ok: avgU > 0 || avgB > 0,
+            ok: false,
             usc: usc,
             stateId: stateId,
             discomName: 'TGSPDCL',
-            avgMonthlyUnits: avgU,
-            avgMonthlyBill: avgB,
-            ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
-            history: history,
-            verificationStep: 'none',
-            sourceLabel: 'TGSPDCL History API',
-            message: 'Fetched ${history.length} billing months directly from TGSPDCL.',
+            consumerName: ebRes?.consumerName ?? '',
+            verificationStep: 'captcha_required',
+            captchaChallenge: fresh,
+            message: 'Enter the TGSPDCL security code below to unlock exact 12-month metered bill history$hintName.',
           );
         }
-        final fresh = await _fetchTgspdclCaptchaDirect();
-        return UscBillResult(
-          ok: false,
-          usc: usc,
-          stateId: stateId,
-          discomName: 'TGSPDCL',
-          verificationStep: 'captcha_required',
-          captchaChallenge: fresh,
-          message: 'TGSPDCL requires solving the security code below to fetch your live bill.',
-        );
+        if (ebRes != null && ebRes.ok) return ebRes;
       }
 
-      final billRaw = _tryJsonMap(billResp.body);
-      final bData = (billRaw?['data'] is Map) ? (billRaw!['data'] as Map).cast<String, dynamic>() : billRaw;
-      if (billResp.statusCode == 200 && bData != null) {
-        final u = _toDouble(bData['UNITS'] ?? bData['BILLEDUNITS'] ?? bData['KWH'] ?? bData['units']);
-        final amt = _toDouble(bData['BILLAMT'] ?? bData['CURDEMAND'] ?? bData['DEMAND'] ?? bData['TOTAMT'] ?? bData['NETAMT']);
-        if (u > 0 || amt > 0 || history.isNotEmpty) {
-          final avgU = _averageUnits(history, u);
-          final avgB = _averageBills(history, amt);
+      if (billResp != null) {
+        final billRaw = _tryJsonMap(billResp.body);
+        final bData = (billRaw?['data'] is Map) ? (billRaw!['data'] as Map).cast<String, dynamic>() : billRaw;
+        if (billResp.statusCode == 200 && bData != null) {
+          final u = _toDouble(bData['UNITS'] ?? bData['BILLEDUNITS'] ?? bData['KWH'] ?? bData['units']);
+          final amt = _r2(_toDouble(bData['BILLAMT'] ?? bData['CURDEMAND'] ?? bData['DEMAND'] ?? bData['TOTAMT'] ?? bData['NETAMT']));
+          final bDate = _str(bData['BILLDATE']);
+          if (u > 0 || amt > 0 || rawHistory.isNotEmpty) {
+            if (bDate.isNotEmpty && rawHistory.isEmpty) {
+              rawHistory.add(UscMonthEntry(month: bDate, units: u, amount: amt, verified: true, present: true));
+            }
+            final aligned = _align12Months(
+              rawHistory,
+              anchorYearMonth: anchorYearMonth,
+              useCustomAnchor: useCustomAnchor,
+            );
+            final avgU = _r2(_averageUnits(aligned, u));
+            final avgB = _r2(_averageBills(aligned, amt));
+            return UscBillResult(
+              ok: true,
+              usc: _str(bData['UKSCNO']).isNotEmpty ? _str(bData['UKSCNO']) : usc,
+              stateId: stateId,
+              discomName: 'TGSPDCL',
+              consumerName: _str(bData['CUSTOMERNAME']),
+              address: _str(bData['CUSTOMERADD']),
+              avgMonthlyUnits: avgU,
+              avgMonthlyBill: avgB,
+              billUnits: u,
+              billAmount: amt,
+              totalPayable: amt,
+              contractedLoadKw: _optDouble(bData['LOAD'] ?? bData['CTLOAD']),
+              billDate: bDate,
+              ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
+              history: aligned,
+              verificationStep: 'none',
+              sourceLabel: 'TGSPDCL Direct API',
+            );
+          }
+        }
+        if (billResp.statusCode == 404 || (billRaw?['success'] == false)) {
           return UscBillResult(
-            ok: avgU > 0 || avgB > 0,
-            usc: _str(bData['UKSCNO']).isNotEmpty ? _str(bData['UKSCNO']) : usc,
+            ok: false,
+            usc: usc,
             stateId: stateId,
             discomName: 'TGSPDCL',
-            consumerName: _str(bData['CUSTOMERNAME']),
-            address: _str(bData['CUSTOMERADD']),
-            avgMonthlyUnits: avgU,
-            avgMonthlyBill: avgB,
-            contractedLoadKw: _optDouble(bData['LOAD'] ?? bData['CTLOAD']),
-            billDate: _str(bData['BILLDATE']),
-            ebillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
-            history: history,
-            verificationStep: 'none',
-            sourceLabel: 'TGSPDCL Direct API',
+            verificationStep: 'not_found',
+            error: (billRaw?['message'] ?? 'No TGSPDCL consumer found for USC "$usc".').toString(),
           );
         }
-      }
-      if (billResp.statusCode == 404 || (billRaw?['success'] == false)) {
-        return UscBillResult(
-          ok: false,
-          usc: usc,
-          stateId: stateId,
-          discomName: 'TGSPDCL',
-          verificationStep: 'not_found',
-          error: (billRaw?['message'] ?? 'No TGSPDCL consumer found for USC "$usc".').toString(),
-        );
       }
     } catch (_) {
       // Fall through to official TGSPDCL Easebuzz pay gateway
     }
 
     // Fallback: Official TGSPDCL Pay Gateway (Easebuzz)
-    final ebFallback = await _fetchTgspdclViaEasebuzzDirect(usc, stateId, history);
+    final ebFallback = await _fetchTgspdclViaEasebuzzDirect(
+      usc,
+      stateId,
+      rawHistory,
+      anchorYearMonth: anchorYearMonth,
+      useCustomAnchor: useCustomAnchor,
+    );
     if (ebFallback != null) return ebFallback;
 
     return UscBillResult(
@@ -1134,8 +1387,10 @@ class BackendService {
   static Future<UscBillResult?> _fetchTgspdclViaEasebuzzDirect(
     String usc,
     String stateId,
-    List<UscMonthEntry> history,
-  ) async {
+    List<UscMonthEntry> rawHistory, {
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
+  }) async {
     try {
       final ebResp = await http
           .post(
@@ -1153,17 +1408,28 @@ class BackendService {
       if (ebResp.statusCode == 200 && eb != null) {
         if (eb['success'] == true && eb['data'] is Map) {
           final d = (eb['data'] as Map).cast<String, dynamic>();
-          final amt = _toDouble(d['totalAmount'] ?? d['amountPayable']);
+          final amt = _r2(_toDouble(d['totalAmount'] ?? d['amountPayable']));
           final estU = amt > 0 ? _estimateTelanganaUnits(amt) : 0.0;
           final bDate = _str(d['billDate']);
+          final dueDate = _str(d['dueDate'] ?? d['billDueDate']);
           final cName = _str(d['customerName']);
-          final mergedHistory = history.isNotEmpty
-              ? history
-              : ((estU > 0 || amt > 0)
-                  ? [UscMonthEntry(month: bDate.isNotEmpty ? bDate : 'Latest', units: estU, amount: amt, verified: true)]
-                  : const <UscMonthEntry>[]);
-          final avgU = _averageUnits(mergedHistory, estU);
-          final avgB = _averageBills(mergedHistory, amt);
+          final entries = <UscMonthEntry>[...rawHistory];
+          if (entries.isEmpty) {
+            entries.add(UscMonthEntry(
+              month: bDate.isNotEmpty ? bDate : 'Latest',
+              units: estU,
+              amount: amt,
+              verified: true,
+              present: true,
+            ));
+          }
+          final aligned = _align12Months(
+            entries,
+            anchorYearMonth: anchorYearMonth,
+            useCustomAnchor: useCustomAnchor,
+          );
+          final avgU = _r2(_averageUnits(aligned, estU));
+          final avgB = _r2(_averageBills(aligned, amt));
           return UscBillResult(
             ok: avgU > 0 || avgB > 0 || cName.isNotEmpty,
             usc: usc,
@@ -1172,14 +1438,18 @@ class BackendService {
             consumerName: cName,
             avgMonthlyUnits: avgU,
             avgMonthlyBill: avgB,
+            billUnits: estU,
+            billAmount: amt,
+            totalPayable: amt,
             billDate: bDate,
+            dueDate: dueDate,
             ebillUrl: 'https://vas.easebuzz.in/TGSPDCL/Billpay',
-            history: mergedHistory,
+            history: aligned,
             verificationStep: 'none',
-            sourceLabel: history.isNotEmpty ? 'TGSPDCL API + Pay Gateway' : 'TGSPDCL Direct Pay Gateway',
+            sourceLabel: rawHistory.isNotEmpty ? 'TGSPDCL API + Pay Gateway' : 'TGSPDCL Pay Gateway',
             message: cName.isNotEmpty
-                ? 'Fetched live TGSPDCL bill directly for $cName (zero CAPTCHA).'
-                : 'Fetched live TGSPDCL bill directly (zero CAPTCHA).',
+                ? 'Fetched live TGSPDCL bill for $cName.'
+                : 'Fetched live TGSPDCL bill.',
           );
         }
         return UscBillResult(
@@ -1198,6 +1468,8 @@ class BackendService {
   static Future<UscBillResult> _fetchTgnpdclDirect({
     required String usc,
     required String stateId,
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
   }) async {
     final clean = usc.replaceAll(RegExp(r'[\s\-_/.]'), '').trim();
     try {
@@ -1230,30 +1502,75 @@ class BackendService {
         }
         if (j['success'] == true && j['data'] is Map) {
           final d = (j['data'] as Map).cast<String, dynamic>();
-          final demand = _toDouble(d['currentMonthDemand']);
-          final totalAmt = _toDouble(d['billTotalAmount']);
+          final demand = _r2(_toDouble(d['currentMonthDemand']));
+          final totalAmt = _r2(_toDouble(d['billTotalAmount']));
+          final arrears = _r2(_toDouble(d['arrearAmount']));
+          final acdDue = _r2(_toDouble(d['acdAmountDue']));
           final billAmt = demand > 0 ? demand : totalAmt;
           final estUnits = billAmt > 0 ? _estimateTelanganaUnits(billAmt) : 0.0;
           final billDate = _str(d['billDate']);
-          final addrParts = [_str(d['area']), _str(d['secname']), _str(d['circleCode'])]
+          final dueDate = _str(d['billDueDate'] ?? d['dueDate']);
+          final disconnDate = _str(d['billDisconnectionDate']);
+          final cName = _str(d['name']);
+          final scno = _str(d['scno']);
+          final eroName = _str(d['eroName']);
+          final secName = _str(d['secname']);
+          final category = _str(d['customerCatetogy'] ?? d['customerCategory']);
+          final billNo = _str(d['billId']);
+          final addrParts = [_str(d['area']), secName, _str(d['circleCode'])]
               .where((e) => e.isNotEmpty)
               .join(', ');
+
+          final charges = <Map<String, dynamic>>[];
+          if (demand > 0) charges.add({'label': 'Current Demand', 'amount': demand});
+          if (arrears.abs() > 0.001) charges.add({'label': 'Arrears', 'amount': arrears});
+          if (acdDue > 0) charges.add({'label': 'ACD Due', 'amount': acdDue});
+          if (totalAmt > 0) charges.add({'label': 'Total Payable', 'amount': totalAmt});
+
+          final rawEntries = <UscMonthEntry>[
+            UscMonthEntry(
+              month: billDate.isNotEmpty ? billDate : 'Latest',
+              units: estUnits,
+              amount: billAmt,
+              verified: true,
+              arrears: arrears,
+              balance: totalAmt,
+              present: true,
+            ),
+          ];
+          final aligned = _align12Months(
+            rawEntries,
+            anchorYearMonth: anchorYearMonth,
+            useCustomAnchor: useCustomAnchor,
+          );
+          final hasAny = cName.isNotEmpty || billAmt > 0 || totalAmt > 0 || scno.isNotEmpty;
           return UscBillResult(
-            ok: estUnits > 0 || billAmt > 0,
+            ok: hasAny,
             usc: _str(d['uscno']).isNotEmpty ? _str(d['uscno']) : clean,
             stateId: stateId,
             discomName: 'TGNPDCL',
-            consumerName: _str(d['name']),
+            consumerName: cName,
             address: addrParts,
             avgMonthlyUnits: estUnits,
             avgMonthlyBill: billAmt,
+            billUnits: estUnits,
+            billAmount: billAmt,
+            totalPayable: totalAmt > 0 ? totalAmt : billAmt,
+            billNo: billNo.isNotEmpty ? billNo : scno,
+            eroName: eroName,
+            sectionName: secName,
+            tariffCategory: category,
             billDate: billDate,
-            ebillUrl: 'https://vas.easebuzz.in/TGNPDCL/Billpay',
-            history: (estUnits > 0 || billAmt > 0)
-                ? [UscMonthEntry(month: billDate.isNotEmpty ? billDate : 'Latest', units: estUnits, amount: billAmt, verified: true)]
-                : const [],
+            dueDate: dueDate,
+            disconnDate: disconnDate,
+            charges: charges,
+            ebillUrl: 'https://tgnpdcl.com/OnlineBillEnquiry',
+            history: aligned,
             verificationStep: 'none',
             sourceLabel: 'TGNPDCL Pay Gateway',
+            message: cName.isNotEmpty
+                ? 'Fetched live TGNPDCL bill for $cName.'
+                : 'Fetched live TGNPDCL bill.',
           );
         }
       }
@@ -1796,8 +2113,15 @@ class BackendService {
       }
     }
 
-    final base = cleanBaseUrl(rawBaseUrl);
-    if (base.isNotEmpty) {
+    final configuredBase = cleanBaseUrl(rawBaseUrl);
+    final webOrigin = (kIsWeb && Uri.base.scheme.startsWith('http')) ? cleanBaseUrl(Uri.base.origin) : '';
+    final candidateBases = <String>[
+      if (configuredBase.isNotEmpty) configuredBase,
+      if (webOrigin.isNotEmpty && webOrigin != configuredBase) webOrigin,
+    ];
+
+    String? lastServerError;
+    for (final base in candidateBases) {
       try {
         final payload = <String, dynamic>{
           'brand': normBrand,
@@ -1820,7 +2144,7 @@ class BackendService {
               headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 30));
+            .timeout(const Duration(seconds: 40));
 
         final j = _tryJsonMap(resp.body);
         if (j != null) {
@@ -1850,14 +2174,38 @@ class BackendService {
                   : 'Found ${discovered.length} connected plants on this account.',
             );
           }
-          if (resp.statusCode >= 400 && resp.statusCode < 500) {
-            final msg = _str(j['error'] ?? j['message']);
-            if (msg.isNotEmpty) {
-              return (ok: false, snapshot: null, discoveredPlants: discovered, requiresPlantSelection: false, error: msg);
-            }
+          final msg = _str(j['error'] ?? j['message']);
+          if (msg.isNotEmpty) {
+            return (
+              ok: false,
+              snapshot: null,
+              discoveredPlants: discovered,
+              requiresPlantSelection: false,
+              error: msg,
+            );
           }
+        } else if (resp.statusCode >= 500) {
+          lastServerError = 'Sync server returned HTTP ${resp.statusCode}.';
         }
-      } catch (_) {}
+      } catch (e) {
+        lastServerError = e.toString().contains('TimeoutException')
+            ? 'Inverter portal sync timed out. Please retry in a few seconds.'
+            : 'Could not reach the sync server ($base). Verify your server URL and internet connection.';
+      }
+    }
+
+    // In browser builds (Flutter Web), direct cross-origin calls to manufacturer
+    // cloud portals (e.g. pv.polycabmonitoring.com) are blocked by browser CORS
+    // ("Failed to fetch"). Always return a clear server connectivity error instead.
+    if (kIsWeb) {
+      return (
+        ok: false,
+        snapshot: null,
+        discoveredPlants: const <StationRef>[],
+        requiresPlantSelection: false,
+        error: lastServerError ??
+            'Could not reach the Solar Planner sync server. Set a reachable Server URL in Settings or retry.',
+      );
     }
 
     final direct = await _syncInverterDirect(
@@ -1920,6 +2268,130 @@ class BackendService {
       return withB.fold(0.0, (a, e) => a + e.amount) / withB.length;
     }
     return fallback;
+  }
+
+  static double _r2(double v) => v.isFinite ? double.parse(v.toStringAsFixed(2)) : 0.0;
+
+  static const List<String> _mShort = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  static String? _parseMonthKey(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    // YYYY-MM or YYYY/MM
+    final ym = RegExp(r'^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?').firstMatch(s);
+    if (ym != null) {
+      final y = int.tryParse(ym.group(1)!);
+      final m = int.tryParse(ym.group(2)!);
+      if (y != null && m != null && m >= 1 && m <= 12) {
+        return '$y-${m.toString().padLeft(2, '0')}';
+      }
+    }
+    // DD-MM-YYYY or DD/MM/YYYY
+    final dmy = RegExp(r'^\d{1,2}[-/](\d{1,2})[-/](\d{4})$').firstMatch(s);
+    if (dmy != null) {
+      final m = int.tryParse(dmy.group(1)!);
+      final y = int.tryParse(dmy.group(2)!);
+      if (y != null && m != null && m >= 1 && m <= 12) {
+        return '$y-${m.toString().padLeft(2, '0')}';
+      }
+    }
+    // MM/YYYY or MM-YYYY
+    final my = RegExp(r'^(\d{1,2})[-/](\d{4})$').firstMatch(s);
+    if (my != null) {
+      final m = int.tryParse(my.group(1)!);
+      final y = int.tryParse(my.group(2)!);
+      if (y != null && m != null && m >= 1 && m <= 12) {
+        return '$y-${m.toString().padLeft(2, '0')}';
+      }
+    }
+    // YYYYMM
+    final yyyymm = RegExp(r'^(\d{4})(\d{2})$').firstMatch(s);
+    if (yyyymm != null) {
+      final y = int.tryParse(yyyymm.group(1)!);
+      final m = int.tryParse(yyyymm.group(2)!);
+      if (y != null && m != null && m >= 1 && m <= 12) {
+        return '$y-${m.toString().padLeft(2, '0')}';
+      }
+    }
+    // MMM-YYYY / DD-MMM-YYYY / MMM YYYY / MMM-YY
+    final mName = RegExp(r'(?:\d{1,2}[-\s/])?([A-Za-z]{3})[A-Za-z]*[-\s/,\x27]*(\d{2,4})').firstMatch(s);
+    if (mName != null) {
+      final idx = _mShort.indexWhere((x) => x.toLowerCase() == mName.group(1)!.toLowerCase());
+      var y = int.tryParse(mName.group(2)!);
+      if (idx >= 0 && y != null) {
+        if (y < 100) y += 2000;
+        return '$y-${(idx + 1).toString().padLeft(2, '0')}';
+      }
+    }
+    return null;
+  }
+
+  /// Aligns DISCOM portal rows onto an exact 12-month rolling window (oldest first,
+  /// ending at Search Month so reversed display runs Search Month #1 -> Last #12).
+  static List<UscMonthEntry> _align12Months(
+    List<UscMonthEntry> rawEntries, {
+    String? anchorYearMonth,
+    bool useCustomAnchor = false,
+  }) {
+    final byKey = <String, UscMonthEntry>{};
+    String? latestKey;
+    for (final e in rawEntries) {
+      final key = _parseMonthKey(e.month);
+      if (key == null) continue;
+      final prev = byKey[key];
+      if (prev == null || (e.units + e.amount) >= (prev.units + prev.amount)) {
+        byKey[key] = e;
+      }
+      if (latestKey == null || key.compareTo(latestKey) > 0) {
+        latestKey = key;
+      }
+    }
+
+    final now = DateTime.now();
+    var anchorYear = now.year;
+    var anchorMonth = now.month;
+    final chosenKey = (useCustomAnchor && anchorYearMonth != null && _parseMonthKey(anchorYearMonth) != null)
+        ? _parseMonthKey(anchorYearMonth)
+        : (latestKey ?? (anchorYearMonth != null ? _parseMonthKey(anchorYearMonth) : null));
+    if (chosenKey != null) {
+      final parts = chosenKey.split('-');
+      anchorYear = int.parse(parts[0]);
+      anchorMonth = int.parse(parts[1]);
+    }
+
+    final out = <UscMonthEntry>[];
+    for (var offset = 11; offset >= 0; offset--) {
+      final dt = DateTime(anchorYear, anchorMonth - offset, 1);
+      final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+      final label = '${_mShort[dt.month - 1]} ${dt.year}';
+      final hit = byKey[key];
+      if (hit != null) {
+        out.add(UscMonthEntry(
+          month: label,
+          units: _r2(hit.units),
+          amount: _r2(hit.amount),
+          verified: true,
+          arrears: _r2(hit.arrears),
+          paid: _r2(hit.paid),
+          adjust: _r2(hit.adjust),
+          balance: _r2(hit.balance),
+          present: offset == 0 || hit.present,
+          receiptNo: hit.receiptNo,
+          paidDate: hit.paidDate,
+        ));
+      } else {
+        out.add(UscMonthEntry(
+          month: label,
+          units: 0,
+          amount: 0,
+          verified: false,
+          present: false,
+        ));
+      }
+    }
+    return out;
   }
 
   static String _extractCookieHeader(String? rawSetCookie) {
@@ -4162,69 +4634,107 @@ class BackendService {
 
   // ==================== 7. POLYGUN / POLYCAB, PURE / PuREPower, HITACHI ====================
 
-  static const String _polycabApiBase =
-      'https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php/Senergytec/web/v2/Inverterapi';
-  static const String _polycabAesKey = '46d41c644305a5d4714be722579779ba';
-  static const String _polycabAesIv = '0000000000000000';
+  static const String _polycabPvRoot =
+      'https://pv.polycabmonitoring.com/dist/server/api/CodeIgniter/index.php';
+  static const String _polycabProRoot =
+      'https://pro.polycabmonitoring.com/API/CodeIgniter/index.php';
+  static const String _polycabApiBase = '$_polycabPvRoot/Senergytec/web/v2';
+  static const String _polycabAesKey = '05469137076236813460585715952089';
+  static const String _polycabAesIv = '5161557162012237';
+  static const String _polycabPwdKey = '5587391672468425';
+  static const String _polycabPwdIv = '7915378420485316';
+
+  static const List<int> _aesSbox = <int>[
+    0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+    0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+    0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+    0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+    0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+    0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+    0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+    0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+    0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+    0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+    0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+    0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+    0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+    0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+    0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
+  ];
+
+  static const List<int> _aesInvSbox = <int>[
+    0x52,0x09,0x6a,0xd5,0x30,0x36,0xa5,0x38,0xbf,0x40,0xa3,0x9e,0x81,0xf3,0xd7,0xfb,
+    0x7c,0xe3,0x39,0x82,0x9b,0x2f,0xff,0x87,0x34,0x8e,0x43,0x44,0xc4,0xde,0xe9,0xcb,
+    0x54,0x7b,0x94,0x32,0xa6,0xc2,0x23,0x3d,0xee,0x4c,0x95,0x0b,0x42,0xfa,0xc3,0x4e,
+    0x08,0x2e,0xa1,0x66,0x28,0xd9,0x24,0xb2,0x76,0x5b,0xa2,0x49,0x6d,0x8b,0xd1,0x25,
+    0x72,0xf8,0xf6,0x64,0x86,0x68,0x98,0x16,0xd4,0xa4,0x5c,0xcc,0x5d,0x65,0xb6,0x92,
+    0x6c,0x70,0x48,0x50,0xfd,0xed,0xb9,0xda,0x5e,0x15,0x46,0x57,0xa7,0x8d,0x9d,0x84,
+    0x90,0xd8,0xab,0x00,0x8c,0xbc,0xd3,0x0a,0xf7,0xe4,0x58,0x05,0xb8,0xb3,0x45,0x06,
+    0xd0,0x2c,0x1e,0x8f,0xca,0x3f,0x0f,0x02,0xc1,0xaf,0xbd,0x03,0x01,0x13,0x8a,0x6b,
+    0x3a,0x91,0x11,0x41,0x4f,0x67,0xdc,0xea,0x97,0xf2,0xcf,0xce,0xf0,0xb4,0xe6,0x73,
+    0x96,0xac,0x74,0x22,0xe7,0xad,0x35,0x85,0xe2,0xf9,0x37,0xe8,0x1c,0x75,0xdf,0x6e,
+    0x47,0xf1,0x1a,0x71,0x1d,0x29,0xc5,0x89,0x6f,0xb7,0x62,0x0e,0xaa,0x18,0xbe,0x1b,
+    0xfc,0x56,0x3e,0x4b,0xc6,0xd2,0x79,0x20,0x9a,0xdb,0xc0,0xfe,0x78,0xcd,0x5a,0xf4,
+    0x1f,0xdd,0xa8,0x33,0x88,0x07,0xc7,0x31,0xb1,0x12,0x10,0x59,0x27,0x80,0xec,0x5f,
+    0x60,0x51,0x7f,0xa9,0x19,0xb5,0x4a,0x0d,0x2d,0xe5,0x7a,0x9f,0x93,0xc9,0x9c,0xef,
+    0xa0,0xe0,0x3b,0x4d,0xae,0x2a,0xf5,0xb0,0xc8,0xeb,0xbb,0x3c,0x83,0x53,0x99,0x61,
+    0x17,0x2b,0x04,0x7e,0xba,0x77,0xd6,0x26,0xe1,0x69,0x14,0x63,0x55,0x21,0x0c,0x7d,
+  ];
+
+  static int _gfMul(int a, int b) {
+    var p = 0;
+    var aa = a & 0xff;
+    var bb = b & 0xff;
+    for (var i = 0; i < 8; i++) {
+      if ((bb & 1) != 0) p ^= aa;
+      final hi = (aa & 0x80) != 0;
+      aa = (aa << 1) & 0xff;
+      if (hi) aa ^= 0x1b;
+      bb >>= 1;
+    }
+    return p;
+  }
 
   /// Pure-Dart FIPS-197 AES-256-CBC PKCS7 encryption matching CryptoJS on pv.polycabmonitoring.com.
   static String _aes256CbcEncryptBase64(String plainText, String keyStr, String ivStr) {
-    const sbox = <int>[
-      0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
-      0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
-      0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
-      0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
-      0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
-      0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
-      0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
-      0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
-      0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
-      0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
-      0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
-      0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
-      0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
-      0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
-      0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
-      0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
-    ];
-    const rcon = <int>[0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
-    int xtime(int x) => ((x << 1) ^ (((x & 0x80) != 0) ? 0x1b : 0)) & 0xff;
-
-    final key = utf8.encode(keyStr);
-    final iv = utf8.encode(ivStr);
+    const rcon = <int>[0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40];
+    final key = Uint8List.fromList(utf8.encode(keyStr));
+    final iv = Uint8List.fromList(utf8.encode(ivStr));
     final rk = Uint8List(240);
-    for (var i = 0; i < 32; i++) {
-      rk[i] = key[i];
-    }
+    rk.setRange(0, 32, key);
     var rconIdx = 1;
-    var i = 32;
-    while (i < 240) {
-      var t0 = rk[i - 4], t1 = rk[i - 3], t2 = rk[i - 2], t3 = rk[i - 1];
+    for (var i = 32; i < 240; i += 4) {
+      var t0 = rk[i - 4];
+      var t1 = rk[i - 3];
+      var t2 = rk[i - 2];
+      var t3 = rk[i - 1];
       if (i % 32 == 0) {
         final tmp = t0;
-        t0 = sbox[t1] ^ rcon[rconIdx++];
-        t1 = sbox[t2];
-        t2 = sbox[t3];
-        t3 = sbox[tmp];
+        t0 = _aesSbox[t1] ^ rcon[rconIdx++];
+        t1 = _aesSbox[t2];
+        t2 = _aesSbox[t3];
+        t3 = _aesSbox[tmp];
       } else if (i % 32 == 16) {
-        t0 = sbox[t0];
-        t1 = sbox[t1];
-        t2 = sbox[t2];
-        t3 = sbox[t3];
+        t0 = _aesSbox[t0];
+        t1 = _aesSbox[t1];
+        t2 = _aesSbox[t2];
+        t3 = _aesSbox[t3];
       }
       rk[i] = rk[i - 32] ^ t0;
       rk[i + 1] = rk[i - 31] ^ t1;
       rk[i + 2] = rk[i - 30] ^ t2;
       rk[i + 3] = rk[i - 29] ^ t3;
-      i += 4;
     }
+
+    int xtime(int x) => ((x << 1) ^ ((x & 0x80) != 0 ? 0x1b : 0)) & 0xff;
 
     final raw = utf8.encode(plainText);
     final padLen = 16 - (raw.length % 16);
     final padded = Uint8List(raw.length + padLen);
     padded.setRange(0, raw.length, raw);
-    for (var p = raw.length; p < padded.length; p++) {
-      padded[p] = padLen;
+    for (var i = raw.length; i < padded.length; i++) {
+      padded[i] = padLen;
     }
 
     final out = Uint8List(padded.length);
@@ -4232,26 +4742,42 @@ class BackendService {
     final st = Uint8List(16);
 
     for (var off = 0; off < padded.length; off += 16) {
-      for (var k = 0; k < 16; k++) {
-        st[k] = padded[off + k] ^ prev[k] ^ rk[k];
+      for (var i = 0; i < 16; i++) {
+        st[i] = padded[off + i] ^ prev[i] ^ rk[i];
       }
       for (var round = 1; round <= 14; round++) {
-        for (var k = 0; k < 16; k++) {
-          st[k] = sbox[st[k]];
+        for (var i = 0; i < 16; i++) {
+          st[i] = _aesSbox[st[i]];
         }
-        var tmp = st[1]; st[1] = st[5]; st[5] = st[9]; st[9] = st[13]; st[13] = tmp;
-        tmp = st[2]; st[2] = st[10]; st[10] = tmp;
-        tmp = st[6]; st[6] = st[14]; st[14] = tmp;
-        tmp = st[15]; st[15] = st[11]; st[11] = st[7]; st[7] = st[3]; st[3] = tmp;
+        var t = st[1];
+        st[1] = st[5];
+        st[5] = st[9];
+        st[9] = st[13];
+        st[13] = t;
+        t = st[2];
+        st[2] = st[10];
+        st[10] = t;
+        t = st[6];
+        st[6] = st[14];
+        st[14] = t;
+        t = st[15];
+        st[15] = st[11];
+        st[11] = st[7];
+        st[7] = st[3];
+        st[3] = t;
+
         if (round < 14) {
           for (var c = 0; c < 4; c++) {
             final idx = c * 4;
-            final a0 = st[idx], a1 = st[idx + 1], a2 = st[idx + 2], a3 = st[idx + 3];
-            final t = a0 ^ a1 ^ a2 ^ a3;
-            st[idx] = a0 ^ t ^ xtime(a0 ^ a1);
-            st[idx + 1] = a1 ^ t ^ xtime(a1 ^ a2);
-            st[idx + 2] = a2 ^ t ^ xtime(a2 ^ a3);
-            st[idx + 3] = a3 ^ t ^ xtime(a3 ^ a0);
+            final a0 = st[idx];
+            final a1 = st[idx + 1];
+            final a2 = st[idx + 2];
+            final a3 = st[idx + 3];
+            final x = a0 ^ a1 ^ a2 ^ a3;
+            st[idx] = a0 ^ x ^ xtime(a0 ^ a1);
+            st[idx + 1] = a1 ^ x ^ xtime(a1 ^ a2);
+            st[idx + 2] = a2 ^ x ^ xtime(a2 ^ a3);
+            st[idx + 3] = a3 ^ x ^ xtime(a3 ^ a0);
           }
         }
         final rOff = round * 16;
@@ -4265,34 +4791,197 @@ class BackendService {
     return base64Encode(out);
   }
 
-  static Future<Map<String, dynamic>?> _polycabPost(
-    String path,
+  /// Pure-Dart FIPS-197 AES-128-CBC PKCS7 decryption matching CryptoJS on pro.polycabmonitoring.com.
+  static String? _aes128CbcDecryptBase64(String b64Cipher, String keyStr, String ivStr) {
+    try {
+      const rcon = <int>[0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+      final key = Uint8List.fromList(utf8.encode(keyStr));
+      final iv = Uint8List.fromList(utf8.encode(ivStr));
+      final cipher = base64Decode(b64Cipher.trim());
+      if (cipher.isEmpty || cipher.length % 16 != 0) return null;
+
+      final rk = Uint8List(176);
+      rk.setRange(0, 16, key);
+      var rconIdx = 1;
+      for (var i = 16; i < 176; i += 4) {
+        var t0 = rk[i - 4];
+        var t1 = rk[i - 3];
+        var t2 = rk[i - 2];
+        var t3 = rk[i - 1];
+        if (i % 16 == 0) {
+          final tmp = t0;
+          t0 = _aesSbox[t1] ^ rcon[rconIdx++];
+          t1 = _aesSbox[t2];
+          t2 = _aesSbox[t3];
+          t3 = _aesSbox[tmp];
+        }
+        rk[i] = rk[i - 16] ^ t0;
+        rk[i + 1] = rk[i - 15] ^ t1;
+        rk[i + 2] = rk[i - 14] ^ t2;
+        rk[i + 3] = rk[i - 13] ^ t3;
+      }
+
+      final out = Uint8List(cipher.length);
+      final prev = Uint8List.fromList(iv);
+      final st = Uint8List(16);
+
+      for (var off = 0; off < cipher.length; off += 16) {
+        for (var i = 0; i < 16; i++) {
+          st[i] = cipher[off + i] ^ rk[160 + i];
+        }
+        for (var round = 9; round >= 0; round--) {
+          // InvShiftRows
+          var t = st[13];
+          st[13] = st[9];
+          st[9] = st[5];
+          st[5] = st[1];
+          st[1] = t;
+          t = st[2];
+          st[2] = st[10];
+          st[10] = t;
+          t = st[6];
+          st[6] = st[14];
+          st[14] = t;
+          t = st[3];
+          st[3] = st[7];
+          st[7] = st[11];
+          st[11] = st[15];
+          st[15] = t;
+
+          // InvSubBytes
+          for (var i = 0; i < 16; i++) {
+            st[i] = _aesInvSbox[st[i]];
+          }
+
+          // AddRoundKey
+          final rOff = round * 16;
+          for (var k = 0; k < 16; k++) {
+            st[k] ^= rk[rOff + k];
+          }
+
+          // InvMixColumns (for rounds 9..1)
+          if (round > 0) {
+            for (var c = 0; c < 4; c++) {
+              final idx = c * 4;
+              final s0 = st[idx];
+              final s1 = st[idx + 1];
+              final s2 = st[idx + 2];
+              final s3 = st[idx + 3];
+              st[idx] = _gfMul(0x0e, s0) ^ _gfMul(0x0b, s1) ^ _gfMul(0x0d, s2) ^ _gfMul(0x09, s3);
+              st[idx + 1] = _gfMul(0x09, s0) ^ _gfMul(0x0e, s1) ^ _gfMul(0x0b, s2) ^ _gfMul(0x0d, s3);
+              st[idx + 2] = _gfMul(0x0d, s0) ^ _gfMul(0x09, s1) ^ _gfMul(0x0e, s2) ^ _gfMul(0x0b, s3);
+              st[idx + 3] = _gfMul(0x0b, s0) ^ _gfMul(0x0d, s1) ^ _gfMul(0x09, s2) ^ _gfMul(0x0e, s3);
+            }
+          }
+        }
+        for (var i = 0; i < 16; i++) {
+          out[off + i] = st[i] ^ prev[i];
+          prev[i] = cipher[off + i];
+        }
+      }
+
+      final pad = out.last;
+      if (pad < 1 || pad > 16) return null;
+      return utf8.decode(out.sublist(0, out.length - pad));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? _polycabDecryptMemberPwd(String encrypted) {
+    final innerB64 = _aes128CbcDecryptBase64(encrypted, _polycabPwdKey, _polycabPwdIv);
+    if (innerB64 == null || innerB64.isEmpty) return null;
+    try {
+      final jsonText = utf8.decode(base64Decode(innerB64.trim()));
+      final parsed = jsonDecode(jsonText);
+      if (parsed is Map && parsed['password'] is String) {
+        return parsed['password'] as String;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static String _polycabSignPayload(Map<String, dynamic> payload) {
+    final keys = payload.keys.where((k) {
+      if (k == 'sign') return false;
+      final v = payload[k];
+      if (v == null || v is bool) return false;
+      if (v is String && v.isEmpty) return false;
+      return true;
+    }).toList()
+      ..sort();
+    final buf = StringBuffer();
+    for (final k in keys) {
+      final v = payload[k];
+      if (v is List) {
+        buf.write('$k=Array&');
+      } else {
+        buf.write('$k=$v&');
+      }
+    }
+    var raw = buf.toString();
+    raw = raw.replaceAll(RegExp(r'^&+|&+$'), '');
+    raw = '$raw&$_polycabAesKey';
+    return _aes256CbcEncryptBase64(raw, _polycabAesKey, _polycabAesIv);
+  }
+
+  static Future<dynamic> _polycabPostRawUrl(
+    String fullUrl,
     Map<String, dynamic> body, {
     String token = '',
+    bool isProOrigin = false,
+    Duration timeout = const Duration(seconds: 8),
   }) async {
     final cleaned = <String, dynamic>{};
     for (final e in body.entries) {
       if (e.key != 'sign') cleaned[e.key] = e.value;
     }
     final signed = <String, dynamic>{
-      'sign': _aes256CbcEncryptBase64(jsonEncode(cleaned), _polycabAesKey, _polycabAesIv),
+      'sign': _polycabSignPayload(cleaned),
       ...cleaned,
     };
-    final resp = await http
-        .post(
-          Uri.parse('$_polycabApiBase$path'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json, text/plain, */*',
-            'Origin': 'https://pv.polycabmonitoring.com',
-            'Referer': 'https://pv.polycabmonitoring.com/dist/',
-            'User-Agent': _ua,
-            if (token.isNotEmpty) 'Authorization': token,
-          },
-          body: jsonEncode(signed),
-        )
-        .timeout(const Duration(seconds: 20));
-    return _tryJsonMap(resp.body);
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(fullUrl),
+            headers: {
+              'Content-Type': 'application/json;charset=UTF-8',
+              'Accept': 'application/json, text/plain, */*',
+              'Origin': isProOrigin ? 'https://pro.polycabmonitoring.com' : 'https://pv.polycabmonitoring.com',
+              'Referer': isProOrigin ? 'https://pro.polycabmonitoring.com/' : 'https://pv.polycabmonitoring.com/dist/',
+              'User-Agent': _ua,
+              'Authorization': token,
+            },
+            body: jsonEncode(signed),
+          )
+          .timeout(timeout);
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      try {
+        return jsonDecode(resp.body);
+      } catch (_) {
+        return null;
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _polycabPost(
+    String path,
+    Map<String, dynamic> body, {
+    String token = '',
+    String apiBase = _polycabApiBase,
+    bool isProOrigin = false,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final res = await _polycabPostRawUrl(
+      '$apiBase$path',
+      body,
+      token: token,
+      isProOrigin: isProOrigin,
+      timeout: timeout,
+    );
+    return res is Map ? res.cast<String, dynamic>() : null;
   }
 
   static Future<({bool ok, InverterSnapshot? snapshot, String? error})> _syncPolygunDirect(
@@ -4300,47 +4989,313 @@ class BackendService {
     String password,
     String apiSecret,
   ) async {
+    if (kIsWeb) {
+      return (
+        ok: false,
+        snapshot: null,
+        error: 'Polycab Monitoring blocks direct browser requests (CORS). Configure a reachable Solar Planner Server URL in Settings.',
+      );
+    }
+
     final isApi = config.authMode == 'api';
     final username = config.username.trim();
+    final cleanPwd = password.replaceFirst('\\', '');
     final stIdParam = config.stationId.trim();
     final invSnParam = config.inverterSerial.trim();
+    final deadlineMs = DateTime.now().millisecondsSinceEpoch + 18000;
+    bool hasTimeLeft([int reserveMs = 1500]) => DateTime.now().millisecondsSinceEpoch < (deadlineMs - reserveMs);
 
-    // 1. Primary Official Portal: https://pv.polycabmonitoring.com/dist/#/login/index
-    if (!isApi && username.isNotEmpty && password.isNotEmpty) {
+    // 1. Official Polycab Monitoring (pv.polycabmonitoring.com) & Operation/Installer OSS (pro.polycabmonitoring.com)
+    if (!isApi && username.isNotEmpty && cleanPwd.isNotEmpty) {
       try {
-        Map<String, dynamic>? loginJson;
-        for (final typeVal in const ['1', '0']) {
-          final res = await _polycabPost('/UserLogin_v1', {
-            'MemberID': username,
-            'Password': password,
-            'type': typeVal,
-          });
-          if (res != null && (res['status'] == 'ok' || res['status'] == true || _str(res['MemberAutoID']).isNotEmpty)) {
-            loginJson = res;
-            break;
-          }
-          loginJson ??= res;
-        }
-        final memberAutoId = _str(loginJson?['MemberAutoID'] ?? loginJson?['AutoId'] ?? loginJson?['id']);
-        final token = _str(loginJson?['token'] ?? loginJson?['Token'] ?? loginJson?['access_token']);
-        if (loginJson != null && (loginJson['status'] == 'ok' || memberAutoId.isNotEmpty)) {
-          final groupJson = await _polycabPost(
-            '/GroupList',
-            {'MemberAutoID': memberAutoId, 'inputValue': ''},
-            token: token,
-          );
-          final rawGroups = _asListOfMaps(
-            groupJson?['AllGroupList'] ?? groupJson?['GroupList'] ?? groupJson?['list'] ?? groupJson?['data'],
-          );
+        var authModeLabel = 'monitoring';
+        var primaryToken = '';
+        var primaryMemberAutoId = '';
+        var activeApiBase = _polycabApiBase;
+        var activeIsPro = false;
 
+        final allEntries = <({
+          Map<String, dynamic> group,
+          String memberAutoId,
+          String token,
+          String apiBase,
+          bool isPro,
+          String ownerLabel,
+        })>[];
+        final seenGroupIds = <String>{};
+
+        void ingestGroups(
+          List<Map<String, dynamic>> rawGroups,
+          String memberAutoId,
+          String token,
+          String apiBase,
+          bool isPro,
+          String ownerLabel,
+        ) {
+          final visible = rawGroups.where((g) => g['view'] != false).toList();
+          final list = visible.isNotEmpty ? visible : rawGroups;
+          for (final g in list) {
+            final gid = _pickStr(g, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+            if (gid.isEmpty || !seenGroupIds.add(gid)) continue;
+            allEntries.add((
+              group: g,
+              memberAutoId: memberAutoId,
+              token: token,
+              apiBase: apiBase,
+              isPro: isPro,
+              ownerLabel: ownerLabel,
+            ));
+            if (allEntries.length >= 50) break;
+          }
+        }
+
+        // Parallelize Monitoring Tab + Operation/Installer (OSS) Tab logins (~0.8s instead of ~3s)
+        final loginResults = await Future.wait<dynamic>([
+          _polycabPost(
+            '/Inverterapi/UserLogin_v1',
+            {'MemberID': username, 'Password': cleanPwd, 'type': '1'},
+            timeout: const Duration(seconds: 7),
+          ),
+          _polycabPost(
+            '/Inverterapi/UserLogin',
+            {'MemberID': username, 'Password': cleanPwd, 'remember': false, 'type': '1'},
+            timeout: const Duration(seconds: 7),
+          ),
+          _polycabPostRawUrl(
+            '$_polycabProRoot/v2/operationAes256/login',
+            {'MemberID': username, 'PassWord': cleanPwd},
+            isProOrigin: true,
+            timeout: const Duration(seconds: 7),
+          ),
+          _polycabPostRawUrl(
+            '$_polycabPvRoot/v2/operationAes256/login',
+            {'MemberID': username, 'PassWord': cleanPwd},
+            isProOrigin: false,
+            timeout: const Duration(seconds: 7),
+          ),
+        ]);
+
+        final v1Json = loginResults[0] is Map ? (loginResults[0] as Map).cast<String, dynamic>() : null;
+        final v0Json = loginResults[1] is Map ? (loginResults[1] as Map).cast<String, dynamic>() : null;
+        final proOssRaw = loginResults[2];
+        final pvOssRaw = loginResults[3];
+
+        final Map<String, dynamic>? loginJson =
+            (v1Json != null && _str(v1Json['status']).toLowerCase() == 'ok')
+                ? v1Json
+                : ((v0Json != null && _str(v0Json['status']).toLowerCase() == 'ok') ? v0Json : null);
+
+        if (loginJson != null) {
+          primaryMemberAutoId = _str(loginJson['MemberAutoID'] ?? loginJson['AutoID'] ?? loginJson['AutoId'] ?? loginJson['id']);
+          primaryToken = _str(loginJson['token'] ?? loginJson['Token']);
+          if (primaryToken.isNotEmpty && primaryMemberAutoId.isNotEmpty) {
+            final initBatch = await Future.wait<Map<String, dynamic>?>([
+              _polycabPost(
+                '/Inverterapi/GroupList',
+                {'MemberAutoID': primaryMemberAutoId, 'inputValue': ''},
+                token: primaryToken,
+                timeout: const Duration(seconds: 7),
+              ),
+              _polycabPost(
+                '/Inverterapi/getAllAllMember',
+                {'MemberAutoID': primaryMemberAutoId},
+                token: primaryToken,
+                timeout: const Duration(seconds: 6),
+              ),
+            ]);
+
+            final groupJson = initBatch[0];
+            final subRes = initBatch[1];
+            final rawGroups = _asListOfMaps(groupJson?['AllGroupList'] ?? groupJson?['GroupList']);
+            ingestGroups(rawGroups, primaryMemberAutoId, primaryToken, _polycabApiBase, false, '');
+
+            // Sub-member hierarchy under Monitoring account (batched in groups of 6)
+            final subRows = _asListOfMaps(subRes?['data'])
+                .where((sub) {
+                  final subId = _pickStr(sub, ['AutoID', 'MemberAutoID', 'id']);
+                  return subId.isNotEmpty && subId != primaryMemberAutoId;
+                })
+                .take(15)
+                .toList();
+
+            for (var i = 0; i < subRows.length && allEntries.length < 50 && hasTimeLeft(2000); i += 6) {
+              final batch = subRows.skip(i).take(6).toList();
+              final results = await Future.wait(batch.map((sub) async {
+                final subId = _pickStr(sub, ['AutoID', 'MemberAutoID', 'id']);
+                final sg = await _polycabPost(
+                  '/Inverterapi/GroupList',
+                  {'MemberAutoID': subId, 'inputValue': ''},
+                  token: primaryToken,
+                  timeout: const Duration(seconds: 6),
+                );
+                return (subId: subId, memberLabel: _pickStr(sub, ['MemberID']), sg: sg);
+              }));
+              for (final r in results) {
+                if (allEntries.length >= 50) break;
+                ingestGroups(
+                  _asListOfMaps(r.sg?['AllGroupList']),
+                  r.subId,
+                  primaryToken,
+                  _polycabApiBase,
+                  false,
+                  r.memberLabel,
+                );
+              }
+            }
+          }
+        } else {
+          // Step B: Operation / Installer (OSS) Tab login -> pro.polycabmonitoring.com
+          var ossToken = '';
+          var ossRoot = _polycabProRoot;
+          var ossIsPro = true;
+
+          if (proOssRaw is Map && _str(proOssRaw['status']).toLowerCase() == 'success' && _str(proOssRaw['token']).isNotEmpty) {
+            ossToken = _str(proOssRaw['token']);
+            ossRoot = _polycabProRoot;
+            ossIsPro = true;
+          } else if (pvOssRaw is Map && _str(pvOssRaw['status']).toLowerCase() == 'success' && _str(pvOssRaw['token']).isNotEmpty) {
+            ossToken = _str(pvOssRaw['token']);
+            ossRoot = _polycabPvRoot;
+            ossIsPro = false;
+          }
+
+          if (ossToken.isNotEmpty) {
+            authModeLabel = 'operation_oss';
+            primaryToken = ossToken;
+            activeApiBase = '$ossRoot/Senergytec/web/v2';
+            activeIsPro = ossIsPro;
+
+            final now = DateTime.now();
+            final inDate =
+                '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+            final inTime =
+                '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+
+            // Fetch pages 1 & 2 in parallel
+            final pageResults = await Future.wait<dynamic>([
+              for (final page in const [1, 2])
+                _polycabPostRawUrl(
+                  '$ossRoot/v2/operationAes256/terminaluserinfo',
+                  {
+                    'MemberID': username,
+                    'OperationName': '',
+                    'Page': page,
+                    'Search': '',
+                    'inDate': inDate,
+                    'inTime': inTime,
+                    'status': 0,
+                    'GoodsID': '',
+                    'InstallDate': '',
+                  },
+                  token: ossToken,
+                  isProOrigin: ossIsPro,
+                  timeout: const Duration(seconds: 7),
+                ),
+            ]);
+
+            final terminalUsers = <Map<String, dynamic>>[];
+            final seenUsers = <String>{};
+            for (final pageData in pageResults) {
+              final rows = pageData is List
+                  ? _asListOfMaps(pageData)
+                  : (pageData is Map ? _asListOfMaps(pageData['data']) : <Map<String, dynamic>>[]);
+              for (final row in rows) {
+                final uid = _pickStr(row, ['MemberID', 'memberId', 'MemberAutoID', 'AutoID']);
+                if (uid.isNotEmpty && seenUsers.add(uid)) {
+                  terminalUsers.add(row);
+                }
+              }
+            }
+
+            final senergyBase = '$ossRoot/Senergytec/web/v2';
+            final cappedUsers = terminalUsers.take(18).toList();
+            for (var i = 0; i < cappedUsers.length && allEntries.length < 50 && hasTimeLeft(2500); i += 6) {
+              final batch = cappedUsers.skip(i).take(6).toList();
+              final batchOut = await Future.wait(batch.map((userRow) async {
+                final custMemberId = _pickStr(userRow, ['MemberID', 'memberId']);
+                var custAutoId = _pickStr(userRow, ['MemberAutoID', 'AutoID', 'memberAutoId']);
+                var custToken = ossToken;
+
+                if (custAutoId.isEmpty && custMemberId.isNotEmpty && hasTimeLeft(2000)) {
+                  final encRaw = await _polycabPostRawUrl(
+                    '$senergyBase/Inverterapi/getEncryptPWD',
+                    {'MemberID': custMemberId},
+                    token: ossToken,
+                    isProOrigin: ossIsPro,
+                    timeout: const Duration(seconds: 5),
+                  );
+                  final encStr = encRaw is String
+                      ? encRaw
+                      : (encRaw is Map ? _pickStr(encRaw.cast<String, dynamic>(), ['data', 'password', 'pwd']) : '');
+                  final decPwd = encStr.isNotEmpty ? _polycabDecryptMemberPwd(encStr) : null;
+                  if (decPwd != null && hasTimeLeft(1800)) {
+                    final custLogin = await _polycabPost(
+                      '/Inverterapi/UserLogin',
+                      {
+                        'MemberID': custMemberId,
+                        'Password': decPwd,
+                        'remember': false,
+                        'type': '1',
+                      },
+                      token: ossToken,
+                      apiBase: senergyBase,
+                      isProOrigin: ossIsPro,
+                      timeout: const Duration(seconds: 5),
+                    );
+                    if (custLogin != null) {
+                      custAutoId = _pickStr(custLogin, ['MemberAutoID', 'AutoID']);
+                      final ct = _pickStr(custLogin, ['token']);
+                      if (ct.isNotEmpty) custToken = ct;
+                    }
+                  }
+                }
+
+                if (custAutoId.isEmpty || !hasTimeLeft(1500)) return null;
+                final gRes = await _polycabPost(
+                  '/Inverterapi/GroupList',
+                  {'MemberAutoID': custAutoId, 'inputValue': ''},
+                  token: custToken,
+                  apiBase: senergyBase,
+                  isProOrigin: ossIsPro,
+                  timeout: const Duration(seconds: 6),
+                );
+                return (
+                  custAutoId: custAutoId,
+                  custToken: custToken,
+                  custMemberId: custMemberId,
+                  groups: _asListOfMaps(gRes?['AllGroupList']),
+                );
+              }));
+
+              for (final item in batchOut) {
+                if (item == null || allEntries.length >= 50) continue;
+                if (primaryMemberAutoId.isEmpty) primaryMemberAutoId = item.custAutoId;
+                ingestGroups(
+                  item.groups,
+                  item.custAutoId,
+                  item.custToken,
+                  senergyBase,
+                  ossIsPro,
+                  item.custMemberId,
+                );
+              }
+            }
+          }
+        }
+
+        if (primaryToken.isNotEmpty && allEntries.isNotEmpty) {
           final discovered = <StationRef>[];
-          final seen = <String>{};
-          for (final g in rawGroups.take(50)) {
-            final gid = _pickStr(g, ['GroupAutoID', 'AutoId', 'id']);
-            if (gid.isEmpty || !seen.add(gid)) continue;
-            final gName = _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
+          for (final entry in allEntries) {
+            final g = entry.group;
+            final gid = _pickStr(g, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+            if (gid.isEmpty) continue;
+            final rawName = _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
                 ? _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name'])
                 : 'Polycab Plant $gid';
+            final gName = entry.ownerLabel.isNotEmpty &&
+                    !rawName.toLowerCase().contains(entry.ownerLabel.toLowerCase())
+                ? '$rawName (${entry.ownerLabel})'
+                : rawName;
             final cap = _pickNum(g, ['GoodsKWP', 'Capacity', 'kwp']);
             final pacW = _pickNum(g, ['CurrPac', 'Pac', 'Power']);
             final eDayWh = _pickNum(g, ['EToday', 'eToday']);
@@ -4362,107 +5317,129 @@ class BackendService {
             ));
           }
 
-          if (rawGroups.isNotEmpty) {
-            var chosen = rawGroups.first;
-            if (stIdParam.isNotEmpty) {
-              for (final g in rawGroups) {
-                final gid = _pickStr(g, ['GroupAutoID', 'AutoId', 'id']);
-                final gn = _pickStr(g, ['GoodsTypeName', 'GroupName', 'Name']).toLowerCase();
-                if (gid == stIdParam || gn.contains(stIdParam.toLowerCase())) {
-                  chosen = g;
-                  break;
-                }
+          var chosenEntry = allEntries.first;
+          if (stIdParam.isNotEmpty) {
+            for (final entry in allEntries) {
+              final gid = _pickStr(entry.group, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+              final gn = _pickStr(entry.group, ['GoodsTypeName', 'GroupName', 'Name']).toLowerCase();
+              if (gid == stIdParam || gn.contains(stIdParam.toLowerCase())) {
+                chosenEntry = entry;
+                break;
               }
             }
-            final chosenId = _pickStr(chosen, ['GroupAutoID', 'AutoId', 'id']);
-            final chosenName = _pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
-                ? _pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name'])
-                : 'Polycab Plant $chosenId';
-
-            final detailJson = await _polycabPost(
-              '/GroupDetailInfo',
-              {'GroupAutoID': chosenId, 'MemberAutoID': memberAutoId},
-              token: token,
-            );
-            final invListJson = await _polycabPost(
-              '/GroupDetailList',
-              {'MemberAutoID': memberAutoId, 'GroupAutoID': chosenId},
-              token: token,
-            );
-            final invs = _asListOfMaps(invListJson?['AllInverterList'] ?? invListJson?['inverterlist'] ?? invListJson?['list']);
-            Map<String, dynamic>? chosenInv = invs.isNotEmpty ? invs.first : null;
-            if (invSnParam.isNotEmpty) {
-              for (final inv in invs) {
-                if (_serialsMatch(invSnParam, _pickStr(inv, ['GoodsID', 'InverterSN', 'SN']))) {
-                  chosenInv = inv;
-                  break;
-                }
-              }
-            }
-
-            final dMap = detailJson ?? chosen;
-            final pacW = _pickNum(dMap, ['CurrPac', 'Pac']) ?? _pickNum(chosen, ['CurrPac', 'Pac']) ?? 0.0;
-            final eTodayWh = _pickNum(dMap, ['EToday', 'eToday']) ?? _pickNum(chosen, ['EToday', 'eToday']) ?? 0.0;
-            final eMonthWh = _pickNum(dMap, ['EMonth', 'eMonth']) ?? 0.0;
-            final eTotalWh = _pickNum(dMap, ['ETotal', 'eTotal']) ?? _pickNum(chosen, ['ETotal', 'eTotal']) ?? 0.0;
-            final capKw = _pickNum(dMap, ['GoodsKWP', 'Capacity']) ?? _pickNum(chosen, ['GoodsKWP', 'Capacity']) ?? 0.0;
-            final invSn = _pickStr(chosenInv, ['GoodsID', 'InverterSN', 'SN']);
-            final invModel = _pickStr(chosenInv, ['ModelName', 'GoodsName', 'TypeName']);
-            final addr = _pickStr(chosen, ['Address', 'Location']);
-            final stObj = _asMap(chosen['InverterStatus']);
-            final greenCnt = (_pickNum(stObj, ['Green', 'green']) ?? 0).round();
-            final plantStatus = (pacW > 0 || greenCnt > 0) ? 'online' : 'standby';
-
-            return (
-              ok: true,
-              snapshot: InverterSnapshot(
-                brand: 'polycab',
-                authMode: 'website',
-                plantName: chosenName,
-                plantStatus: plantStatus,
-                loggerStatus: plantStatus == 'online' ? 'online' : 'standby',
-                currentKw: _round2(pacW / 1000.0),
-                todayKwh: _round2(eTodayWh / 1000.0),
-                monthKwh: _round2(eMonthWh / 1000.0),
-                totalKwh: _round2(eTotalWh / 1000.0),
-                ratedKw: _round2(capKw),
-                dailyLogs: const [],
-                syncedAt: DateTime.now().millisecondsSinceEpoch,
-                note: 'Polycab Solar Monitoring · ${invSn.isNotEmpty ? invSn : chosenId}',
-                model: invModel,
-                serial: invSn,
-                specs: {
-                  if (invModel.isNotEmpty) 'Inverter model': invModel,
-                  if (invSn.isNotEmpty) 'Inverter S/N': invSn,
-                  if (addr.isNotEmpty) 'Plant address': addr,
-                  'Portal': 'pv.polycabmonitoring.com',
-                },
-                stations: discovered,
-              ),
-              error: null,
-            );
           }
 
+          final chosen = chosenEntry.group;
+          final chosenId = _pickStr(chosen, ['AutoID', 'GroupAutoID', 'AutoId', 'id']);
+          final matchedRef = discovered.where((d) => d.id == chosenId).toList();
+          final chosenName = matchedRef.isNotEmpty
+              ? matchedRef.first.name
+              : (_pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name']).isNotEmpty
+                  ? _pickStr(chosen, ['GoodsTypeName', 'GroupName', 'Name'])
+                  : 'Polycab Plant $chosenId');
+
+          // Fetch GroupDetailInfo (GroupAutoId lowercase d) + GroupDetailList (GroupAutoID) in parallel
+          final detailBatch = await Future.wait<Map<String, dynamic>?>([
+            _polycabPost(
+              '/Inverterapi/GroupDetailInfo',
+              {'MemberAutoID': chosenEntry.memberAutoId, 'GroupAutoId': chosenId},
+              token: chosenEntry.token,
+              apiBase: chosenEntry.apiBase,
+              isProOrigin: chosenEntry.isPro,
+              timeout: const Duration(seconds: 7),
+            ),
+            _polycabPost(
+              '/Inverterapi/GroupDetailList',
+              {'MemberAutoID': chosenEntry.memberAutoId, 'GroupAutoID': chosenId},
+              token: chosenEntry.token,
+              apiBase: chosenEntry.apiBase,
+              isProOrigin: chosenEntry.isPro,
+              timeout: const Duration(seconds: 7),
+            ),
+          ]);
+          final detailJson = detailBatch[0];
+          final invListJson = detailBatch[1];
+          final invs = _asListOfMaps(invListJson?['AllInverterList'] ?? invListJson?['inverterlist'] ?? invListJson?['list']);
+          Map<String, dynamic>? chosenInv = invs.isNotEmpty ? invs.first : null;
+          if (invSnParam.isNotEmpty) {
+            for (final inv in invs) {
+              if (_serialsMatch(invSnParam, _pickStr(inv, ['GoodsID', 'InverterSN', 'SN']))) {
+                chosenInv = inv;
+                break;
+              }
+            }
+          }
+
+          final dMap = detailJson ?? chosen;
+          final pacW = _pickNum(dMap, ['CurrPac', 'Pac']) ?? _pickNum(chosen, ['CurrPac', 'Pac']) ?? 0.0;
+          final eTodayWh = _pickNum(dMap, ['EToday', 'eToday']) ?? _pickNum(chosen, ['EToday', 'eToday']) ?? 0.0;
+          final eMonthWh = _pickNum(dMap, ['EMonth', 'eMonth']) ?? 0.0;
+          final eTotalWh = _pickNum(dMap, ['ETotal', 'eTotal']) ?? _pickNum(chosen, ['ETotal', 'eTotal']) ?? 0.0;
+          final capKw = _pickNum(dMap, ['GoodsKWP', 'Capacity']) ?? _pickNum(chosen, ['GoodsKWP', 'Capacity']) ?? 0.0;
+          final invSn = _pickStr(chosenInv, ['GoodsID', 'InverterSN', 'SN']);
+          final invModel = _pickStr(chosenInv, ['ModelName', 'GoodsName', 'TypeName']);
+          final addr = _pickStr(chosen, ['Address', 'Location']);
+          final stObj = _asMap(chosen['InverterStatus']);
+          final greenCnt = (_pickNum(stObj, ['Green', 'green']) ?? 0).round();
+          final plantStatus = (pacW > 0 || greenCnt > 0) ? 'online' : 'standby';
+
+          return (
+            ok: true,
+            snapshot: InverterSnapshot(
+              brand: 'polycab',
+              authMode: 'website',
+              plantName: chosenName,
+              plantStatus: plantStatus,
+              loggerStatus: plantStatus == 'online' ? 'online' : 'standby',
+              currentKw: _round2(pacW / 1000.0),
+              todayKwh: _round2(eTodayWh / 1000.0),
+              monthKwh: _round2(eMonthWh / 1000.0),
+              totalKwh: _round2(eTotalWh / 1000.0),
+              ratedKw: _round2(capKw),
+              dailyLogs: const [],
+              syncedAt: DateTime.now().millisecondsSinceEpoch,
+              note: 'Polycab Solar Monitoring · ${invSn.isNotEmpty ? invSn : chosenId}',
+              model: invModel,
+              serial: invSn,
+              specs: {
+                if (invModel.isNotEmpty) 'Inverter model': invModel,
+                if (invSn.isNotEmpty) 'Inverter S/N': invSn,
+                if (addr.isNotEmpty) 'Plant address': addr,
+                'Portal': authModeLabel == 'operation_oss' ? 'pro.polycabmonitoring.com' : 'pv.polycabmonitoring.com',
+              },
+              stations: discovered,
+            ),
+            error: null,
+          );
+        }
+
+        if (primaryToken.isNotEmpty && primaryMemberAutoId.isNotEmpty) {
           final allInvJson = await _polycabPost(
-            '/getAllMemberInverter',
-            {'AutoId': '', 'MemberAutoID': memberAutoId},
-            token: token,
+            '/Inverterapi/getAllMemberInverter',
+            {'AutoId': '', 'MemberAutoID': primaryMemberAutoId},
+            token: primaryToken,
+            apiBase: activeApiBase,
+            isProOrigin: activeIsPro,
+            timeout: const Duration(seconds: 7),
           );
           final standalone = _asListOfMaps(allInvJson?['inverterlist'] ?? allInvJson?['AllInverterList']);
           if (standalone.isNotEmpty) {
-            final stList = <StationRef>[
-              for (final inv in standalone.take(50))
-                StationRef(
-                  _pickStr(inv, ['GoodsID', 'AutoId', 'id']),
-                  _pickStr(inv, ['GoodsName', 'GoodsID']).isNotEmpty
-                      ? _pickStr(inv, ['GoodsName', 'GoodsID'])
-                      : 'Polycab Inverter',
-                  liveKw: _pickNum(inv, ['CurrPac', 'Pac']) != null ? _round2(_pickNum(inv, ['CurrPac', 'Pac'])! / 1000.0) : null,
-                  todayKwh: _pickNum(inv, ['EToday', 'eToday']) != null ? _round2(_pickNum(inv, ['EToday', 'eToday'])! / 1000.0) : null,
-                  totalKwh: _pickNum(inv, ['ETotal', 'eTotal']) != null ? _round2(_pickNum(inv, ['ETotal', 'eTotal'])! / 1000.0) : null,
-                  inverterSerial: _pickStr(inv, ['GoodsID', 'SN']),
-                ),
-            ];
+            final stList = <StationRef>[];
+            for (final inv in standalone.take(50)) {
+              final invPac = _pickNum(inv, ['CurrPac', 'Pac']);
+              final invDay = _pickNum(inv, ['EToday', 'eToday']);
+              final invTot = _pickNum(inv, ['ETotal', 'eTotal']);
+              stList.add(StationRef(
+                _pickStr(inv, ['GoodsID', 'AutoID', 'AutoId', 'id']),
+                _pickStr(inv, ['GoodsName', 'GoodsID']).isNotEmpty
+                    ? _pickStr(inv, ['GoodsName', 'GoodsID'])
+                    : 'Polycab Inverter',
+                liveKw: invPac != null ? _round2(invPac / 1000.0) : null,
+                todayKwh: invDay != null ? _round2(invDay / 1000.0) : null,
+                totalKwh: invTot != null ? _round2(invTot / 1000.0) : null,
+                inverterSerial: _pickStr(inv, ['GoodsID', 'SN']),
+              ));
+            }
             final inv = standalone.first;
             final pacW = _pickNum(inv, ['CurrPac', 'Pac']) ?? 0.0;
             final eTodayWh = _pickNum(inv, ['EToday', 'eToday']) ?? 0.0;
@@ -5178,6 +6155,224 @@ class BackendService {
       return r.statusCode >= 200 && r.statusCode < 300;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Computes the exact SHA-256 login ticket hash matching the server's localDirectoryStore.ts.
+  static String computeLoginTicketHash(String role, String mobile, String pin) {
+    final digits = mobile.replaceAll(RegExp(r'\D'), '');
+    final cleanMobile = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+    final cleanPin = pin.replaceAll(RegExp(r'\D'), '');
+    final pin6 = cleanPin.length > 6 ? cleanPin.substring(0, 6) : cleanPin;
+    return _sha256Hex('$role:$cleanMobile:$pin6:solar_planner_ticket_v1_474531b1');
+  }
+
+  /// Role-scoped fetch of server-managed inverters from inverters.xlsx & encrypted server vault.
+  /// Employee receives ALL inverters; Customer receives ONLY their own linked plant(s).
+  static Future<List<Map<String, dynamic>>?> fetchServerInverterFleet({
+    required String rawBaseUrl,
+    required String role,
+    required String ticketHash,
+    required String mobileNumber,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) return null;
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/server-inverters/fleet'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': role,
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final m = _tryJsonMap(r.body);
+        if (m?['ok'] == true && m?['inverters'] is List) {
+          return (m!['inverters'] as List)
+              .whereType<Map>()
+              .map((e) => e.cast<String, dynamic>())
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Passwordless live sync of server-stored inverters using server-side encrypted credentials.
+  static Future<({bool ok, int syncedCount, List<Map<String, dynamic>> inverters, String message})>
+      syncServerInverterFleetLive({
+    required String rawBaseUrl,
+    required String role,
+    required String ticketHash,
+    required String mobileNumber,
+    String? inverterId,
+    bool syncAll = true,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) {
+      return (ok: false, syncedCount: 0, inverters: const <Map<String, dynamic>>[], message: '');
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/server-inverters/sync-live'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': role,
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              if (inverterId != null && inverterId.isNotEmpty) 'inverterId': inverterId,
+              'syncAll': syncAll,
+            }),
+          )
+          .timeout(const Duration(seconds: 45));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) {
+        final list = (m?['inverters'] is List)
+            ? (m!['inverters'] as List)
+                .whereType<Map>()
+                .map((e) => e.cast<String, dynamic>())
+                .toList()
+            : <Map<String, dynamic>>[];
+        return (
+          ok: true,
+          syncedCount: (m?['syncedCount'] as num?)?.toInt() ?? 0,
+          inverters: list,
+          message: (m?['message'] as String?) ?? '',
+        );
+      }
+    } catch (_) {}
+    return (ok: false, syncedCount: 0, inverters: const <Map<String, dynamic>>[], message: '');
+  }
+
+  /// One-time save when an Employee connects a portal so the server stores encrypted credentials & writes inverters.xlsx.
+  static Future<bool> saveEmployeeServerInverters({
+    required String rawBaseUrl,
+    required String role,
+    required String ticketHash,
+    required String mobileNumber,
+    required List<Map<String, dynamic>> plants,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty || plants.isEmpty) return false;
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/server-inverters/save-from-employee'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': role,
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'plants': plants,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Admin login against the standalone server to obtain a Bearer token for Excel & Inverter vault management.
+  static Future<({bool ok, String token, String error})> adminServerLogin({
+    required String rawBaseUrl,
+    required String password,
+    bool isSetup = false,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty) return (ok: false, token: '', error: 'Server URL not configured.');
+    try {
+      final path = isSetup ? '/api/local-directory/admin/setup' : '/api/local-directory/admin/login';
+      final r = await http
+          .post(
+            Uri.parse('$base$path'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({'password': password}),
+          )
+          .timeout(const Duration(seconds: 12));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true && m?['token'] is String) {
+        return (ok: true, token: m!['token'] as String, error: '');
+      }
+      return (ok: false, token: '', error: (m?['error'] as String?) ?? 'Admin login failed.');
+    } catch (_) {
+      return (ok: false, token: '', error: 'Could not connect to server.');
+    }
+  }
+
+  /// Admin summary of inverters.xlsx, customers.xlsx, employees.xlsx and managed server inverters.
+  static Future<Map<String, dynamic>?> fetchAdminServerExcelSummary({
+    required String rawBaseUrl,
+    required String adminToken,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || adminToken.isEmpty) return null;
+    try {
+      final r = await http.get(
+        Uri.parse('$base/api/server-excel/summary'),
+        headers: {'Authorization': 'Bearer $adminToken', 'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 12));
+      if (r.statusCode == 200) return _tryJsonMap(r.body);
+    } catch (_) {}
+    return null;
+  }
+
+  /// Admin reload of edited inverters.xlsx, customers.xlsx, employees.xlsx directly from server disk.
+  static Future<({bool ok, String message})> reloadAdminServerExcelFromDisk({
+    required String rawBaseUrl,
+    required String adminToken,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || adminToken.isEmpty) return (ok: false, message: 'Admin session required.');
+    try {
+      final r = await http.post(
+        Uri.parse('$base/api/server-excel/reload-disk'),
+        headers: {
+          'Authorization': 'Bearer $adminToken',
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      ).timeout(const Duration(seconds: 15));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) {
+        return (ok: true, message: (m?['message'] as String?) ?? 'Reloaded server Excel files.');
+      }
+      return (ok: false, message: (m?['error'] as String?) ?? 'Reload failed.');
+    } catch (_) {
+      return (ok: false, message: 'Could not reach server.');
+    }
+  }
+
+  /// Admin upsert inverter plant + encrypted portal password into server vault & inverters.xlsx.
+  static Future<({bool ok, String error})> saveAdminServerInverter({
+    required String rawBaseUrl,
+    required String adminToken,
+    required Map<String, dynamic> payload,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || adminToken.isEmpty) return (ok: false, error: 'Admin session required.');
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/server-inverters'),
+            headers: {
+              'Authorization': 'Bearer $adminToken',
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 15));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) return (ok: true, error: '');
+      return (ok: false, error: (m?['error'] as String?) ?? 'Could not save inverter.');
+    } catch (_) {
+      return (ok: false, error: 'Could not reach server.');
     }
   }
 }

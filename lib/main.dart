@@ -57,7 +57,7 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
     // live inverter values: a fresh portal read about every 10 minutes while the app is open
     _live = Timer.periodic(const Duration(minutes: 5), (_) => state.refreshInverters());
     // organization-wide background sync + offline cached photo flush every 3 minutes
-    _orgSync = Timer.periodic(const Duration(minutes: 3), (_) => state.syncOrganizationData());
+    _orgSync = Timer.periodic(const Duration(minutes: 1), (_) => state.syncOrganizationData());
   }
 
   Future<void> _autoUpdateCheck() async {

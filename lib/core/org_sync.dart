@@ -46,15 +46,79 @@ class OrgSyncResult {
 /// 4. When signed in with a verified Google / Firebase Cloud account, directly reads & writes
 ///    the exact same Enterprise Firestore collections as SOLAR PLANNER.
 class OrgSyncService {
+  static String _cachedReachableUrl = '';
+  static DateTime _lastProbeAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Synchronous best server URL — never asks the user to type a URL manually.
   static String resolveEffectiveServerUrl(String configuredUrl) {
-    final explicit = BackendService.cleanBaseUrl(configuredUrl);
-    if (explicit.isNotEmpty) return explicit;
+    if (configuredUrl.trim().isNotEmpty) {
+      return BackendService.cleanBaseUrl(configuredUrl);
+    }
+    if (_cachedReachableUrl.isNotEmpty) return _cachedReachableUrl;
     if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.macOS ||
             defaultTargetPlatform == TargetPlatform.linux)) {
       return 'http://localhost:3001';
     }
+    return BackendService.cleanBaseUrl(BackendService.kDefaultBackendUrl);
+  }
+
+  static Future<bool> _probeServer(String baseUrl, {int timeoutMs = 2000}) async {
+    if (baseUrl.isEmpty) return false;
+    try {
+      final r = await http
+          .get(Uri.parse('$baseUrl/api/local-directory/status'))
+          .timeout(Duration(milliseconds: timeoutMs));
+      return r.statusCode >= 200 && r.statusCode < 500;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Automatically connects in the background:
+  /// 1) Explicit custom server URL if Admin configured one
+  /// 2) Local silent background PC server (http://localhost:3001) on Desktop if running
+  /// 3) Built-in cloud database/server URL automatically on Android, iOS, Windows & Web
+  /// 4) Returns '' silently when completely offline so the app continues seamlessly in offline mode
+  static Future<String> resolveReachableServerUrl(
+    String configuredUrl, {
+    bool forceProbe = false,
+  }) async {
+    if (!forceProbe &&
+        _cachedReachableUrl.isNotEmpty &&
+        DateTime.now().difference(_lastProbeAt).inSeconds < 45) {
+      return _cachedReachableUrl;
+    }
+    final candidates = <String>[];
+    if (configuredUrl.trim().isNotEmpty) {
+      candidates.add(BackendService.cleanBaseUrl(configuredUrl));
+    }
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.linux)) {
+      candidates.add('http://localhost:3001');
+    }
+    final primaryCloud = BackendService.cleanBaseUrl(BackendService.kDefaultBackendUrl);
+    if (primaryCloud.isNotEmpty && !candidates.contains(primaryCloud)) {
+      candidates.add(primaryCloud);
+    }
+    final fallbackCloud = BackendService.cleanBaseUrl(BackendService.kFallbackBackendUrl);
+    if (fallbackCloud.isNotEmpty && !candidates.contains(fallbackCloud)) {
+      candidates.add(fallbackCloud);
+    }
+
+    for (final url in candidates) {
+      final isLocal = url.startsWith('http://localhost');
+      final ok = await _probeServer(url, timeoutMs: isLocal ? 1200 : 3000);
+      if (ok) {
+        _cachedReachableUrl = url;
+        _lastProbeAt = DateTime.now();
+        return url;
+      }
+    }
+    _lastProbeAt = DateTime.now();
     return '';
   }
 
@@ -74,7 +138,7 @@ class OrgSyncService {
     void Function(ServiceEntry entry)? onRemoteService,
     void Function(UscHistoryItem item)? onRemoteUsc,
   }) async {
-    final serverUrl = resolveEffectiveServerUrl(configuredBackendUrl);
+    final serverUrl = await resolveReachableServerUrl(configuredBackendUrl);
     var serverSynced = false;
     var serverNote = '';
 

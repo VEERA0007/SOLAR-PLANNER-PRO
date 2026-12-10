@@ -241,6 +241,261 @@ export function isValidServerSyncActor(role: UserRole | null, ticketHash: string
   return STARTER_TICKET_HASHES.has(ticketHash) || Object.keys(store.tickets).length === 0;
 }
 
+export interface ResolvedServerRoleSession {
+  role: UserRole;
+  mobileNumber: string;
+  displayName: string;
+  ticketHash: string;
+  customerRecord?: DirectoryCustomerRecord;
+  employeeRecord?: DirectoryEmployeeRecord;
+}
+
+/**
+ * Verifies an Employee or Customer session against the server directory & built-in starter credentials.
+ * Used by role-scoped server routes (e.g. server-stored inverters & live sync) to enforce strict access control.
+ */
+export function resolveServerRoleActor(params: {
+  role: unknown;
+  ticketHash: unknown;
+  mobileNumber?: unknown;
+}): ResolvedServerRoleSession | null {
+  const role: UserRole | null =
+    params.role === 'employee' ? 'employee' : params.role === 'customer' ? 'customer' : null;
+  if (!role || !isHexHash64(params.ticketHash)) return null;
+
+  const store = loadStore();
+  const ticket = store.tickets[params.ticketHash];
+  if (ticket) {
+    if (ticket.role !== role || !ticket.active) return null;
+    return {
+      role,
+      mobileNumber: ticket.mobileNumber,
+      displayName: ticket.displayName,
+      ticketHash: params.ticketHash,
+      customerRecord: role === 'customer' ? store.customers[ticket.mobileNumber] : undefined,
+      employeeRecord: role === 'employee' ? store.employees[ticket.mobileNumber] : undefined,
+    };
+  }
+
+  // Match built-in starter accounts if not overridden/deactivated in local store
+  const starterCustomerHash = computeServerLoginTicketHash('customer', '9052840543', '121026');
+  const starterEmployeeHash = computeServerLoginTicketHash('employee', '9533334645', '012027');
+  if (role === 'customer' && params.ticketHash === starterCustomerHash) {
+    const rec = store.customers['9052840543'];
+    if (rec && !rec.active) return null;
+    return {
+      role: 'customer',
+      mobileNumber: '9052840543',
+      displayName: rec?.displayName || 'Solar Customer',
+      ticketHash: params.ticketHash,
+      customerRecord: rec,
+    };
+  }
+  if (role === 'employee' && params.ticketHash === starterEmployeeHash) {
+    const rec = store.employees['9533334645'];
+    if (rec && !rec.active) return null;
+    return {
+      role: 'employee',
+      mobileNumber: '9533334645',
+      displayName: rec?.fullName || 'Solar Manager',
+      ticketHash: params.ticketHash,
+      employeeRecord: rec,
+    };
+  }
+
+  return null;
+}
+
+const directoryChangeListeners: Array<() => void> = [];
+
+export function onLocalDirectoryChanged(listener: () => void): void {
+  directoryChangeListeners.push(listener);
+}
+
+export function getLocalDirectoryRecordsSnapshot(): {
+  customers: DirectoryCustomerRecord[];
+  employees: DirectoryEmployeeRecord[];
+  updatedAtIso: string;
+} {
+  const store = loadStore();
+  return {
+    customers: Object.values(store.customers).sort((a, b) =>
+      (b.updatedAtIso || '').localeCompare(a.updatedAtIso || '')
+    ),
+    employees: Object.values(store.employees).sort((a, b) =>
+      (b.updatedAtIso || '').localeCompare(a.updatedAtIso || '')
+    ),
+    updatedAtIso: store.updatedAtIso,
+  };
+}
+
+export function applyCustomersFromExcelRows(
+  rows: Array<Record<string, unknown>>
+): { imported: number; skipped: number } {
+  const store = loadStore();
+  let imported = 0;
+  let skipped = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const row of rows.slice(0, 1000)) {
+    const mobile = normalizeMobile(row.mobileNumber);
+    if (mobile.length !== 10) {
+      skipped += 1;
+      continue;
+    }
+    const existing = store.customers[mobile];
+    const newPin = clampStr(row.newPin, 6).replace(/\D/g, '');
+    let ticketHash = existing?.ticketHash || '';
+    let pinLast2 = existing?.pinLast2 || clampStr(row.pinLast2, 2) || '00';
+    if (newPin.length === 6) {
+      ticketHash = computeServerLoginTicketHash('customer', mobile, newPin);
+      pinLast2 = newPin.slice(-2);
+    } else if (!isHexHash64(ticketHash)) {
+      // Default starter PIN when newly created from Excel without an explicit PIN: last 6 digits of mobile
+      const fallbackPin = mobile.slice(-6);
+      ticketHash = computeServerLoginTicketHash('customer', mobile, fallbackPin);
+      pinLast2 = fallbackPin.slice(-2);
+    }
+
+    const activeRaw = String(row.active ?? 'true').trim().toLowerCase();
+    const active = activeRaw !== 'false' && activeRaw !== '0' && activeRaw !== 'inactive' && activeRaw !== 'no';
+
+    const assignedPlant = sanitizePlantSpec({
+      ...(existing?.assignedPlant || {}),
+      brand: row.plantBrand || existing?.assignedPlant?.brand || 'soliscloud',
+      plantName: row.plantName || existing?.assignedPlant?.plantName || `${clampStr(row.displayName, 60) || 'Customer'} Solar Plant`,
+      stationId: row.stationId !== undefined ? row.stationId : existing?.assignedPlant?.stationId,
+      loggerSerial: row.loggerSerial !== undefined ? row.loggerSerial : existing?.assignedPlant?.loggerSerial,
+      inverterSerial: row.inverterSerial !== undefined ? row.inverterSerial : existing?.assignedPlant?.inverterSerial,
+      installedCapacityKwp: row.installedCapacityKwp ?? existing?.assignedPlant?.installedCapacityKwp ?? 5,
+      exportTariffInr: row.exportTariffInr ?? existing?.assignedPlant?.exportTariffInr ?? 3.1,
+    });
+
+    const record: DirectoryCustomerRecord = {
+      ...(existing || {}),
+      mobileNumber: mobile,
+      displayName: clampStr(row.displayName, 120) || existing?.displayName || 'Solar Customer',
+      city: clampStr(row.city, 80) || existing?.city || 'Hyderabad',
+      active,
+      ticketHash,
+      pinLast2,
+      assignedPlant,
+      updatedAtIso: nowIso,
+    };
+
+    const email = clampStr(row.email, 120);
+    if (email) record.email = email;
+    const state = clampStr(row.state, 60);
+    if (state) record.state = state;
+    const address = clampStr(row.address, 200);
+    if (address) record.address = address;
+    const discomName = clampStr(row.discomName, 80);
+    if (discomName) record.discomName = discomName;
+    const consumerNumber = clampStr(row.consumerNumber, 40);
+    if (consumerNumber) record.consumerNumber = consumerNumber;
+    const installationDate = clampStr(row.installationDate, 20);
+    if (installationDate) record.installationDate = installationDate;
+    const panelBrand = clampStr(row.panelBrand, 80);
+    if (panelBrand) record.panelBrand = panelBrand;
+    const inverterModel = clampStr(row.inverterModel, 80);
+    if (inverterModel) record.inverterModel = inverterModel;
+    const notes = clampStr(row.notes, 300);
+    if (notes) record.notes = notes;
+    if (typeof row.phaseType === 'string' && VALID_PHASE_TYPES.has(row.phaseType)) {
+      record.phaseType = row.phaseType as DirectoryCustomerRecord['phaseType'];
+    }
+    if (typeof row.tariffCategory === 'string' && VALID_TARIFF_CATS.has(row.tariffCategory)) {
+      record.tariffCategory = row.tariffCategory as DirectoryCustomerRecord['tariffCategory'];
+    }
+
+    if (existing?.ticketHash && existing.ticketHash !== ticketHash) {
+      delete store.tickets[existing.ticketHash];
+    }
+    store.customers[mobile] = record;
+    store.tickets[ticketHash] = buildCustomerTicket(record);
+    imported += 1;
+  }
+
+  saveStore(store, true);
+  return { imported, skipped };
+}
+
+export function applyEmployeesFromExcelRows(
+  rows: Array<Record<string, unknown>>
+): { imported: number; skipped: number } {
+  const store = loadStore();
+  let imported = 0;
+  let skipped = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const row of rows.slice(0, 1000)) {
+    const mobile = normalizeMobile(row.mobileNumber);
+    if (mobile.length !== 10) {
+      skipped += 1;
+      continue;
+    }
+    const existing = store.employees[mobile];
+    const newPin = clampStr(row.newPin, 6).replace(/\D/g, '');
+    let ticketHash = existing?.ticketHash || '';
+    let pinLast2 = existing?.pinLast2 || clampStr(row.pinLast2, 2) || '00';
+    if (newPin.length === 6) {
+      ticketHash = computeServerLoginTicketHash('employee', mobile, newPin);
+      pinLast2 = newPin.slice(-2);
+    } else if (!isHexHash64(ticketHash)) {
+      const fallbackPin = mobile.slice(-6);
+      ticketHash = computeServerLoginTicketHash('employee', mobile, fallbackPin);
+      pinLast2 = fallbackPin.slice(-2);
+    }
+
+    const activeRaw = String(row.active ?? 'true').trim().toLowerCase();
+    const active = activeRaw !== 'false' && activeRaw !== '0' && activeRaw !== 'inactive' && activeRaw !== 'no';
+
+    const rawMods = typeof row.allowedModules === 'string'
+      ? row.allowedModules.split(/[|,;]/).map((s) => s.trim()).filter(Boolean)
+      : row.allowedModules;
+
+    const record: DirectoryEmployeeRecord = {
+      ...(existing || {}),
+      mobileNumber: mobile,
+      employeeId: clampStr(row.employeeId, 40) || existing?.employeeId || `EMP-SOL-${mobile.slice(-4)}`,
+      fullName: clampStr(row.fullName, 120) || existing?.fullName || 'Solar Employee',
+      designation: clampStr(row.designation, 80) || existing?.designation || 'Solar Executive',
+      department: clampStr(row.department, 80) || existing?.department || 'Solar EPC & Field Operations',
+      branch: clampStr(row.branch, 80) || existing?.branch || 'Hyderabad Regional Hub',
+      territory: clampStr(row.territory, 100) || existing?.territory || 'Telangana & Andhra Pradesh',
+      allowedModules: sanitizeAllowedModules(rawMods && (!Array.isArray(rawMods) || rawMods.length > 0) ? rawMods : existing?.allowedModules),
+      active,
+      ticketHash,
+      pinLast2,
+      updatedAtIso: nowIso,
+    };
+
+    const email = clampStr(row.email, 120);
+    if (email) record.email = email;
+    const reportingManager = clampStr(row.reportingManager, 100);
+    if (reportingManager) record.reportingManager = reportingManager;
+    const joiningDate = clampStr(row.joiningDate, 20);
+    if (joiningDate) record.joiningDate = joiningDate;
+    const shiftTiming = clampStr(row.shiftTiming, 60);
+    if (shiftTiming) record.shiftTiming = shiftTiming;
+    const certification = clampStr(row.certification, 120);
+    if (certification) record.certification = certification;
+    const notes = clampStr(row.notes, 300);
+    if (notes) record.notes = notes;
+
+    if (existing?.ticketHash && existing.ticketHash !== ticketHash) {
+      delete store.tickets[existing.ticketHash];
+      delete store.pendingEmployeeNameUpdates[existing.ticketHash];
+    }
+    store.employees[mobile] = record;
+    store.tickets[ticketHash] = buildEmployeeTicket(record);
+    imported += 1;
+  }
+
+  saveStore(store, true);
+  return { imported, skipped };
+}
+
 export function applyEmployeeNameUpdateFromSync(params: {
   ticketHash: string;
   mobileNumber: string;
@@ -335,9 +590,18 @@ function loadStore(): LocalDirectoryStoreData {
   }
 }
 
-function saveStore(store: LocalDirectoryStoreData): void {
+function saveStore(store: LocalDirectoryStoreData, skipListeners = false): void {
   store.updatedAtIso = new Date().toISOString();
   writeJsonAtomicWithMirror(STORE_FILE_NAME, store);
+  if (!skipListeners) {
+    for (const listener of directoryChangeListeners) {
+      try {
+        listener();
+      } catch (err) {
+        console.warn('[LocalDirectory] Excel sync listener warning:', err);
+      }
+    }
+  }
 }
 
 function sanitizePlantSpec(raw: unknown): AssignedCustomerPlantSpec {
