@@ -50,15 +50,17 @@ jobs:
           pdftoppm -r 45 -png quote_samples/quotation.pdf screenshots/quote-pdf || true
           [ -f quote_render/quotation.pdf ] && pdftoppm -r 45 -png quote_render/quotation.pdf screenshots/quote-docx || true
           cp quote_samples/quotation.pdf screenshots/ || true
-      - name: Upload layout screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: |
-            screenshots/
-            quote_samples/
-          if-no-files-found: ignore
+      - name: Prepare GitHub Release for this build (Zero Actions Artifact Quota)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(cat VERSION | tr -d '[:space:]')"
+          BUILD=$(( ${{ github.run_number }} + 100 ))
+          TAG="build-$BUILD"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Solar Planner Pro $VERSION (build $BUILD)" --notes "Building SOLAR PLANNER PRO v$VERSION (build $BUILD)..." --prerelease || true
+          fi
       - name: Publish screenshots to a review branch
         if: always() && github.event_name != 'pull_request'
         run: |
@@ -104,11 +106,16 @@ jobs:
         run: |
           flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
           cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-$VERSION-build-$BUILD.apk"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-apk
-          path: SolarPlannerPro-*.apk
-          retention-days: 30
+      - name: Upload Android APKs directly to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-$BUILD"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" SolarPlannerPro-*.apk --title "Solar Planner Pro $VERSION (build $BUILD)" --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD)" --prerelease
+          else
+            gh release upload "$TAG" SolarPlannerPro-*.apk --clobber
+          fi
 
   web:
     name: Web App (SOLAR PLANNER PRO)
@@ -134,11 +141,16 @@ jobs:
         run: flutter build web --release --base-href "/${{ github.event.repository.name }}/" --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
       - name: Zip
         run: cd build/web && zip -qr "../../SolarPlannerPro-$VERSION-build-$BUILD-web.zip" .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-zip
-          path: SolarPlannerPro-*-web.zip
-          retention-days: 30
+      - name: Upload Web ZIP directly to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-$BUILD"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" SolarPlannerPro-*-web.zip --title "Solar Planner Pro $VERSION (build $BUILD)" --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD)" --prerelease
+          else
+            gh release upload "$TAG" SolarPlannerPro-*-web.zip --clobber
+          fi
 
   windows:
     name: Windows Desktop EXE (SOLAR PLANNER PRO)
@@ -194,42 +206,36 @@ jobs:
       - name: Zip Windows Release
         shell: pwsh
         run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "SolarPlannerPro-$env:VERSION-build-$env:BUILD-windows.zip" -Force
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-zip
-          path: SolarPlannerPro-*-windows.zip
-          retention-days: 30
+      - name: Upload Windows ZIP directly to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "build-$env:BUILD"
+          $zip = "SolarPlannerPro-$env:VERSION-build-$env:BUILD-windows.zip"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $zip --title "Solar Planner Pro $env:VERSION (build $env:BUILD)" --notes "SOLAR PLANNER PRO v$env:VERSION (build $env:BUILD)" --prerelease
+          } else {
+            gh release upload $tag $zip --clobber
+          }
 
   release:
-    name: Publish release
+    name: Finalize GitHub Release
     needs: [android, web, windows]
     if: ${{ always() && github.ref == 'refs/heads/main' && !cancelled() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.web.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-      - name: Create GitHub release
+      - name: Mark Release as Latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(cat VERSION | tr -d '[:space:]')"
           BUILD=$(( ${{ github.run_number }} + 100 ))
           TAG="build-$BUILD"
-          find dist -type f -print
-          mapfile -t FILES < <(find dist -type f \( -name '*.apk' -o -name '*-web.zip' -o -name '*-windows.zip' \) | sort)
-          if [ "${#FILES[@]}" -eq 0 ]; then
-            echo "No release artifacts found in dist/"
-            exit 1
-          fi
-          echo "Uploading ${#FILES[@]} release files:"
-          printf '  %s\n' "${FILES[@]}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${FILES[@]}" --clobber
-          else
-            gh release create "$TAG" "${FILES[@]}" \
-              --title "Solar Planner Pro $VERSION (build $BUILD)" \
-              --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD). Android: install .apk. Windows: unzip and run solar_plant.exe. Web: unzip and host." \
-              --latest
-          fi
+          gh release edit "$TAG" \
+            --title "Solar Planner Pro $VERSION (build $BUILD)" \
+            --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD). Android: install .apk. Windows: unzip and run solar_plant.exe. Web: unzip and host." \
+            --prerelease=false \
+            --latest
