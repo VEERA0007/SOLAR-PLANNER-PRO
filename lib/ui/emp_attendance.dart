@@ -126,6 +126,8 @@ class _AttendanceTabState extends State<_AttendanceTab> {
       category: 'attendance',
       ownerMobile: s.loginMobile,
       serverBaseUrl: OrgSyncService.resolveEffectiveServerUrl(s.prefs.backendUrl),
+      authRole: s.role?.name ?? '',
+      ticketHash: s.syncTicketHash,
     );
   }
 

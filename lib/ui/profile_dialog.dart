@@ -226,6 +226,8 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
         category: 'profile',
         ownerMobile: s.loginMobile,
         serverBaseUrl: OrgSyncService.resolveEffectiveServerUrl(s.prefs.backendUrl),
+        authRole: s.role?.name ?? '',
+        ticketHash: s.syncTicketHash,
       );
       if (!kIsWeb && old.isNotEmpty && !old.startsWith('data:') && old != saved) {
         try {

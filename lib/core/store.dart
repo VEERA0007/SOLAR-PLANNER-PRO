@@ -524,6 +524,7 @@ class AppState extends ChangeNotifier {
         configuredBackendUrl: prefs.backendUrl,
         role: role,
         loginMobile: loginMobile,
+        ticketHash: _resolveLoginTicketHash(),
         actorName: account?.name ?? profile.name,
         actorDesignation: account?.designation ?? 'Solar Consultant',
         actorEmail: account?.email ?? profile.email,
@@ -887,6 +888,8 @@ class AppState extends ChangeNotifier {
     if (pin.isEmpty) return '';
     return BackendService.computeLoginTicketHash(rName, loginMobile, pin);
   }
+
+  String get syncTicketHash => _resolveLoginTicketHash();
 
   FleetPlant _fleetPlantFromServerRecord(Map<String, dynamic> m) {
     final id = (m['id'] as String?) ?? '';

@@ -126,6 +126,7 @@ class OrgSyncService {
     required String configuredBackendUrl,
     required UserRole? role,
     required String loginMobile,
+    String ticketHash = '',
     required String actorName,
     String actorDesignation = 'Solar Consultant',
     String actorEmail = '',
@@ -168,11 +169,17 @@ class OrgSyncService {
         final resp = await http
             .post(
               Uri.parse('$serverUrl/api/org-sync/push'),
-              headers: const {'Content-Type': 'application/json'},
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Sync-Role': role.name,
+                if (ticketHash.isNotEmpty) 'X-Sync-Ticket': ticketHash,
+              },
               body: jsonEncode({
                 'actorMobile': loginMobile,
                 'actorRole': role.name,
                 'actorName': actorName,
+                'role': role.name,
+                if (ticketHash.isNotEmpty) 'ticketHash': ticketHash,
                 'appName': FirebaseAppConfig.appName,
                 'deviceId': kIsWeb ? 'flutter_web' : defaultTargetPlatform.name,
                 'collections': collections,
@@ -193,7 +200,11 @@ class OrgSyncService {
     }
 
     // 2. Flush any offline cached images to server media-cache folder
-    final media = await MediaCacheService.flushPendingUploads(serverBaseUrl: serverUrl);
+    final media = await MediaCacheService.flushPendingUploads(
+      serverBaseUrl: serverUrl,
+      authRole: role?.name ?? '',
+      ticketHash: ticketHash,
+    );
 
     // 3. Direct authenticated Firebase Firestore sync (same database & collections as SOLAR PLANNER)
     FirebaseAuthUser? activeFbUser = firebaseUser;
