@@ -5146,16 +5146,7 @@ async function handleRoofAiSiteSurvey(req: express.Request, res: express.Respons
   });
 }
 
-type ServerInverterBrandId =
-  | 'solarman'
-  | 'growatt'
-  | 'soliscloud'
-  | 'sungrow'
-  | 'goodwe'
-  | 'polycab'
-  | 'fronius'
-  | 'enphase'
-  | 'custom_bridge';
+type ServerInverterBrandId = 'soliscloud' | 'polycab';
 
 interface ServerInverterProviderInfo {
   id: ServerInverterBrandId;
@@ -5170,60 +5161,11 @@ interface ServerInverterProviderInfo {
 }
 
 function getServerInverterCatalog(): ServerInverterProviderInfo[] {
-  const hasSolarman = Boolean(
-    process.env.INVERTER_SOLARMAN_APP_ID &&
-      process.env.INVERTER_SOLARMAN_APP_SECRET &&
-      process.env.INVERTER_SOLARMAN_USERNAME &&
-      process.env.INVERTER_SOLARMAN_PASSWORD
-  );
   const hasSolis = Boolean(
     process.env.INVERTER_SOLIS_KEY_ID && process.env.INVERTER_SOLIS_KEY_SECRET
   );
-  const hasGrowatt = Boolean(process.env.INVERTER_GROWATT_API_TOKEN);
-  const hasSungrow = Boolean(
-    process.env.INVERTER_SUNGROW_APP_KEY &&
-      process.env.INVERTER_SUNGROW_ACCESS_KEY &&
-      process.env.INVERTER_SUNGROW_TOKEN
-  );
-  const hasGoodwe = Boolean(
-    process.env.INVERTER_GOODWE_ACCOUNT && process.env.INVERTER_GOODWE_PASSWORD
-  );
-  const hasFronius = Boolean(
-    process.env.INVERTER_FRONIUS_ACCESS_KEY_ID && process.env.INVERTER_FRONIUS_ACCESS_KEY_VALUE
-  );
-  const hasEnphase = Boolean(
-    process.env.INVERTER_ENPHASE_API_KEY && process.env.INVERTER_ENPHASE_ACCESS_TOKEN
-  );
-  const hasCustomBridge = Boolean(process.env.INVERTER_CUSTOM_BRIDGE_URL);
 
   return [
-    {
-      id: 'solarman',
-      name: 'Solarman',
-      portalName: 'Solarman Smart / Business',
-      subBrands: 'Deye, V-Sole, KSolare, Sofar, Havells, Polycab, Luminous, Microtek',
-      cloudApiConfigured: hasSolarman,
-      cloudApiMode: 'native_api',
-      requiredFields: ['stationId', 'loggerSerial'],
-      envVars: [
-        'INVERTER_SOLARMAN_APP_ID',
-        'INVERTER_SOLARMAN_APP_SECRET',
-        'INVERTER_SOLARMAN_USERNAME',
-        'INVERTER_SOLARMAN_PASSWORD',
-      ],
-      csvExportHint: 'Solarman Web → Plant → Statistics → Daily → Export CSV',
-    },
-    {
-      id: 'growatt',
-      name: 'Growatt',
-      portalName: 'ShinePhone / ShineServer',
-      subBrands: 'Growatt MIN, MIC, MOD, SPH, SPF Series',
-      cloudApiConfigured: hasGrowatt,
-      cloudApiMode: 'native_api',
-      requiredFields: ['stationId', 'loggerSerial'],
-      envVars: ['INVERTER_GROWATT_API_TOKEN'],
-      csvExportHint: 'ShineServer → Plant Energy → Daily Table → Export Excel/CSV',
-    },
     {
       id: 'soliscloud',
       name: 'SolisCloud',
@@ -5236,32 +5178,6 @@ function getServerInverterCatalog(): ServerInverterProviderInfo[] {
       csvExportHint: 'SolisCloud → Plant → Report → Daily Generation CSV',
     },
     {
-      id: 'sungrow',
-      name: 'Sungrow',
-      portalName: 'iSolarCloud',
-      subBrands: 'Sungrow SG / SH Residential & C&I Series',
-      cloudApiConfigured: hasSungrow,
-      cloudApiMode: 'native_api',
-      requiredFields: ['stationId', 'loggerSerial'],
-      envVars: [
-        'INVERTER_SUNGROW_APP_KEY',
-        'INVERTER_SUNGROW_ACCESS_KEY',
-        'INVERTER_SUNGROW_TOKEN',
-      ],
-      csvExportHint: 'iSolarCloud → Report → Plant Daily Statistics → Export CSV',
-    },
-    {
-      id: 'goodwe',
-      name: 'GoodWe',
-      portalName: 'SEMS Portal',
-      subBrands: 'GoodWe DNS, XS, SDT, ET, EH Series',
-      cloudApiConfigured: hasGoodwe,
-      cloudApiMode: 'native_api',
-      requiredFields: ['stationId', 'loggerSerial'],
-      envVars: ['INVERTER_GOODWE_ACCOUNT', 'INVERTER_GOODWE_PASSWORD'],
-      csvExportHint: 'SEMS Portal → Reports → Power Station Daily Generation CSV',
-    },
-    {
       id: 'polycab',
       name: 'Polycab Solar',
       portalName: 'Polycab Solar Monitoring (pv.polycabmonitoring.com)',
@@ -5271,39 +5187,6 @@ function getServerInverterCatalog(): ServerInverterProviderInfo[] {
       requiredFields: ['stationId', 'loggerSerial'],
       envVars: [],
       csvExportHint: 'Polycab Monitoring → Plant → Reports → Daily Excel/CSV',
-    },
-    {
-      id: 'fronius',
-      name: 'Fronius',
-      portalName: 'Fronius Solar.web',
-      subBrands: 'Fronius Primo, Symo, GEN24 Plus',
-      cloudApiConfigured: hasFronius,
-      cloudApiMode: 'native_api',
-      requiredFields: ['stationId'],
-      envVars: ['INVERTER_FRONIUS_ACCESS_KEY_ID', 'INVERTER_FRONIUS_ACCESS_KEY_VALUE'],
-      csvExportHint: 'Solar.web → Analysis → History → Export CSV',
-    },
-    {
-      id: 'enphase',
-      name: 'Enphase',
-      portalName: 'Enphase Enlighten',
-      subBrands: 'IQ7 / IQ8 Microinverters & IQ Combiner',
-      cloudApiConfigured: hasEnphase,
-      cloudApiMode: 'native_api',
-      requiredFields: ['stationId'],
-      envVars: ['INVERTER_ENPHASE_API_KEY', 'INVERTER_ENPHASE_ACCESS_TOKEN'],
-      csvExportHint: 'Enphase App / Enlighten → Reports → Daily Energy Production CSV',
-    },
-    {
-      id: 'custom_bridge',
-      name: 'Custom JSON / HA Bridge',
-      portalName: 'Home Assistant / Local REST Bridge',
-      subBrands: 'Any inverter via Home Assistant, Node-RED, Solar Assistant, or custom JSON endpoint',
-      cloudApiConfigured: hasCustomBridge,
-      cloudApiMode: 'custom_bridge',
-      requiredFields: ['stationId'],
-      envVars: ['INVERTER_CUSTOM_BRIDGE_URL', 'INVERTER_CUSTOM_BRIDGE_TOKEN'],
-      csvExportHint: 'CSV with Date, Generation (kWh), optional Consumption / Export / Import (kWh)',
     },
   ];
 }
@@ -5343,14 +5226,14 @@ function readNumField(obj: Record<string, unknown>, keys: string[]): number | un
 
 async function handleInverterSync(req: express.Request, res: express.Response) {
   const body = req.body || {};
-  const brand = String(body.brand || 'solarman') as ServerInverterBrandId;
+  const brand = String(body.brand || 'soliscloud') as ServerInverterBrandId;
   const stationId = String(body.stationId || '').trim().slice(0, 80);
   const loggerSerial = String(body.loggerSerial || '').trim().slice(0, 80);
 
   const catalog = getServerInverterCatalog();
   const provider = catalog.find((p) => p.id === brand);
   if (!provider) {
-    res.status(400).json({ ok: false, brand, error: 'Unsupported inverter brand selected.' });
+    res.status(400).json({ ok: false, brand, error: 'Unsupported inverter brand. Select SolisCloud or Polycab Solar.' });
     return;
   }
 
@@ -5361,7 +5244,7 @@ async function handleInverterSync(req: express.Request, res: express.Response) {
       providerName: provider.name,
       needsServerCredentials: true,
       requiredEnvVars: provider.envVars,
-      message: `${provider.name} Cloud API is not configured on the server. Use Local Wi-Fi Logger IP, Home Assistant / HTTPS Bridge, or Quick Meter Entry to sync immediately.`,
+      message: `${provider.name} Cloud API is not configured on the server. Use SolisCloud or Polycab Portal Login to sync immediately.`,
     });
     return;
   }
@@ -5369,107 +5252,7 @@ async function handleInverterSync(req: express.Request, res: express.Response) {
   const stamp = toIstStamp(new Date());
 
   try {
-    // 1. Solarman Open API (Deye, V-Sole, KSolare, Sofar, Havells, Polycab)
-    if (brand === 'solarman') {
-      const apiBase = (process.env.INVERTER_SOLARMAN_API_BASE || 'https://globalapi.solarmanpv.com').replace(
-        /\/+$/,
-        ''
-      );
-      const appId = process.env.INVERTER_SOLARMAN_APP_ID || '';
-      const appSecret = process.env.INVERTER_SOLARMAN_APP_SECRET || '';
-      const username = process.env.INVERTER_SOLARMAN_USERNAME || '';
-      const passwordHash = crypto
-        .createHash('sha256')
-        .update(process.env.INVERTER_SOLARMAN_PASSWORD || '')
-        .digest('hex');
-
-      const tokenResp = await fetch(
-        `${apiBase}/account/v1.0/token?appId=${encodeURIComponent(appId)}&language=en`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(9000),
-          body: JSON.stringify({
-            appSecret,
-            email: username.includes('@') ? username : undefined,
-            username: username.includes('@') ? undefined : username,
-            password: passwordHash,
-          }),
-        }
-      );
-      const tokenJson = (await tokenResp.json()) as { access_token?: string; msg?: string };
-      if (!tokenResp.ok || !tokenJson.access_token) {
-        res.status(502).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: `Solarman authentication failed: ${tokenJson.msg || `HTTP ${tokenResp.status}`}`,
-        });
-        return;
-      }
-
-      if (!stationId) {
-        res.status(400).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: 'Enter your Solarman Plant / Station ID to query live station telemetry.',
-        });
-        return;
-      }
-
-      const rtResp = await fetch(`${apiBase}/station/v1.0/realTime?language=en`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `bearer ${tokenJson.access_token}`,
-        },
-        signal: AbortSignal.timeout(9000),
-        body: JSON.stringify({ stationId: Number(stationId) || stationId }),
-      });
-      const rtJson = (await rtResp.json()) as Record<string, unknown>;
-      if (!rtResp.ok || rtJson.success === false) {
-        res.status(502).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: `Solarman station sync error: ${String(rtJson.msg || `HTTP ${rtResp.status}`)}`,
-        });
-        return;
-      }
-
-      const livePowerW = readNumField(rtJson, ['generationPower']) ?? 0;
-      const todayGenKwh = readNumField(rtJson, ['generationValue']) ?? 0;
-      const todayUsageKwh = readNumField(rtJson, ['useValue']);
-      const todayExportKwh = readNumField(rtJson, ['wireValue', 'gridValue']);
-      const todayImportKwh = readNumField(rtJson, ['buyValue']);
-      const lifetimeKwh = readNumField(rtJson, ['generationTotal']);
-      const hasSmartMeter =
-        todayUsageKwh !== undefined || todayExportKwh !== undefined || todayImportKwh !== undefined;
-
-      res.json({
-        ok: true,
-        brand,
-        providerName: provider.name,
-        message: `Synced live Solarman station #${stationId}`,
-        telemetry: {
-          dateKey: stamp.dateKey,
-          todayGenKwh: Number(todayGenKwh.toFixed(2)),
-          livePowerKw: Number((livePowerW / 1000).toFixed(2)),
-          ...(todayUsageKwh !== undefined ? { todayUsageKwh: Number(todayUsageKwh.toFixed(2)) } : {}),
-          ...(todayExportKwh !== undefined ? { todayExportKwh: Number(todayExportKwh.toFixed(2)) } : {}),
-          ...(todayImportKwh !== undefined ? { todayImportKwh: Number(todayImportKwh.toFixed(2)) } : {}),
-          ...(lifetimeKwh !== undefined ? { lifetimeKwh: Number(lifetimeKwh.toFixed(1)) } : {}),
-          hasSmartMeter,
-          syncedAtIso: stamp.iso,
-          syncedAtIst: stamp.ist,
-          statusNote: `Solarman live API · Station ${stationId}`,
-        },
-      });
-      return;
-    }
-
-    // 2. SolisCloud API (HMAC-SHA1 signed request)
+    // 1. SolisCloud API (HMAC-SHA1 signed request)
     if (brand === 'soliscloud') {
       const apiBase = (process.env.INVERTER_SOLIS_API_BASE || 'https://www.soliscloud.com:13333').replace(
         /\/+$/,
@@ -5555,236 +5338,12 @@ async function handleInverterSync(req: express.Request, res: express.Response) {
       return;
     }
 
-    // 3. Growatt ShineServer OpenAPI
-    if (brand === 'growatt') {
-      const apiBase = (process.env.INVERTER_GROWATT_API_BASE || 'https://openapi.growatt.com').replace(
-        /\/+$/,
-        ''
-      );
-      const token = process.env.INVERTER_GROWATT_API_TOKEN || '';
-      if (!stationId) {
-        res.status(400).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: 'Enter your Growatt Plant ID to fetch live generation.',
-        });
-        return;
-      }
-      const gResp = await fetch(
-        `${apiBase}/v1/plant/data?plant_id=${encodeURIComponent(stationId)}`,
-        {
-          method: 'GET',
-          signal: AbortSignal.timeout(9000),
-          headers: { token },
-        }
-      );
-      const gJson = (await gResp.json()) as {
-        error_code?: number;
-        error_msg?: string;
-        data?: Record<string, unknown>;
-      };
-      if (!gResp.ok || (gJson.error_code && gJson.error_code !== 0) || !gJson.data) {
-        res.status(502).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: `Growatt OpenAPI sync failed: ${gJson.error_msg || `HTTP ${gResp.status}`}`,
-        });
-        return;
-      }
-      const d = gJson.data;
-      const todayGenKwh = readNumField(d, ['today_energy', 'eToday']) ?? 0;
-      const rawPowerW = readNumField(d, ['current_power', 'pac']) ?? 0;
-      const livePowerKw = rawPowerW > 50 ? rawPowerW / 1000 : rawPowerW;
-      const lifetimeKwh = readNumField(d, ['total_energy', 'eTotal']);
-      const todayUsageKwh = readNumField(d, ['today_load_energy', 'use_energy_today']);
-      const todayExportKwh = readNumField(d, ['today_export_energy', 'grid_sell_today']);
-      const todayImportKwh = readNumField(d, ['today_import_energy', 'grid_buy_today']);
-      const hasSmartMeter =
-        todayUsageKwh !== undefined || todayExportKwh !== undefined || todayImportKwh !== undefined;
-
-      res.json({
-        ok: true,
-        brand,
-        providerName: provider.name,
-        message: `Synced live Growatt plant #${stationId}`,
-        telemetry: {
-          dateKey: stamp.dateKey,
-          todayGenKwh: Number(todayGenKwh.toFixed(2)),
-          livePowerKw: Number(livePowerKw.toFixed(2)),
-          ...(todayUsageKwh !== undefined ? { todayUsageKwh: Number(todayUsageKwh.toFixed(2)) } : {}),
-          ...(todayExportKwh !== undefined ? { todayExportKwh: Number(todayExportKwh.toFixed(2)) } : {}),
-          ...(todayImportKwh !== undefined ? { todayImportKwh: Number(todayImportKwh.toFixed(2)) } : {}),
-          ...(lifetimeKwh !== undefined ? { lifetimeKwh: Number(lifetimeKwh.toFixed(1)) } : {}),
-          hasSmartMeter,
-          syncedAtIso: stamp.iso,
-          syncedAtIst: stamp.ist,
-          statusNote: `Growatt ShineServer API · Plant ${stationId}`,
-        },
-      });
-      return;
-    }
-
-    // 4. Custom JSON / Home Assistant / Local Bridge
-    if (brand === 'custom_bridge') {
-      const bridgeUrl = process.env.INVERTER_CUSTOM_BRIDGE_URL || '';
-      const bridgeToken = process.env.INVERTER_CUSTOM_BRIDGE_TOKEN || '';
-      let parsedUrl: URL;
-      try {
-        parsedUrl = new URL(bridgeUrl);
-        if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
-          throw new Error('Bridge URL must be http or https.');
-        }
-      } catch {
-        res.status(400).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: 'INVERTER_CUSTOM_BRIDGE_URL is not a valid HTTP/HTTPS URL.',
-        });
-        return;
-      }
-
-      const headers: Record<string, string> = { Accept: 'application/json' };
-      if (bridgeToken) headers.Authorization = `Bearer ${bridgeToken}`;
-
-      const bResp = await fetch(parsedUrl.toString(), {
-        method: 'GET',
-        signal: AbortSignal.timeout(9000),
-        headers,
-      });
-      if (!bResp.ok) {
-        res.status(502).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: `Custom bridge returned HTTP ${bResp.status}.`,
-        });
-        return;
-      }
-
-      const raw = (await bResp.json()) as Record<string, unknown>;
-      const dataObj =
-        raw && typeof raw.data === 'object' && raw.data !== null
-          ? (raw.data as Record<string, unknown>)
-          : raw;
-
-      const todayGenKwh =
-        readNumField(dataObj, [
-          'todayGenKwh',
-          'generation_kwh',
-          'pv_today_kwh',
-          'eToday',
-          'daily_generation',
-        ]) ?? 0;
-      const livePowerKw =
-        readNumField(dataObj, ['livePowerKw', 'power_kw', 'pv_power_kw', 'pac_kw']) ??
-        ((readNumField(dataObj, ['livePowerW', 'power_w', 'pac']) ?? 0) / 1000);
-      const todayUsageKwh = readNumField(dataObj, [
-        'todayUsageKwh',
-        'consumption_kwh',
-        'load_today_kwh',
-        'home_load_kwh',
-      ]);
-      const todayExportKwh = readNumField(dataObj, [
-        'todayExportKwh',
-        'export_kwh',
-        'grid_export_kwh',
-        'feed_in_kwh',
-      ]);
-      const todayImportKwh = readNumField(dataObj, [
-        'todayImportKwh',
-        'import_kwh',
-        'grid_import_kwh',
-      ]);
-      const lifetimeKwh = readNumField(dataObj, ['lifetimeKwh', 'total_kwh', 'eTotal']);
-      const hasSmartMeter =
-        todayUsageKwh !== undefined || todayExportKwh !== undefined || todayImportKwh !== undefined;
-
-      res.json({
-        ok: true,
-        brand,
-        providerName: provider.name,
-        message: 'Synced live telemetry from Custom JSON Bridge',
-        telemetry: {
-          dateKey: stamp.dateKey,
-          todayGenKwh: Number(todayGenKwh.toFixed(2)),
-          livePowerKw: Number(livePowerKw.toFixed(2)),
-          ...(todayUsageKwh !== undefined ? { todayUsageKwh: Number(todayUsageKwh.toFixed(2)) } : {}),
-          ...(todayExportKwh !== undefined ? { todayExportKwh: Number(todayExportKwh.toFixed(2)) } : {}),
-          ...(todayImportKwh !== undefined ? { todayImportKwh: Number(todayImportKwh.toFixed(2)) } : {}),
-          ...(lifetimeKwh !== undefined ? { lifetimeKwh: Number(lifetimeKwh.toFixed(1)) } : {}),
-          hasSmartMeter,
-          syncedAtIso: stamp.iso,
-          syncedAtIst: stamp.ist,
-          statusNote: `Custom JSON Bridge · ${parsedUrl.hostname}`,
-        },
-      });
-      return;
-    }
-
-    // 5. Enphase Enlighten v4
-    if (brand === 'enphase') {
-      const apiKey = process.env.INVERTER_ENPHASE_API_KEY || '';
-      const accessToken = process.env.INVERTER_ENPHASE_ACCESS_TOKEN || '';
-      if (!stationId) {
-        res.status(400).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: 'Enter your Enphase System ID to fetch live telemetry.',
-        });
-        return;
-      }
-      const eResp = await fetch(
-        `https://api.enphaseenergy.com/api/v4/systems/${encodeURIComponent(stationId)}/summary?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'GET',
-          signal: AbortSignal.timeout(9000),
-          headers: { Authorization: `Bearer ${accessToken}` },
-        }
-      );
-      const eJson = (await eResp.json()) as Record<string, unknown>;
-      if (!eResp.ok) {
-        res.status(502).json({
-          ok: false,
-          brand,
-          providerName: provider.name,
-          error: `Enphase API error: HTTP ${eResp.status}`,
-        });
-        return;
-      }
-      const energyTodayWh = readNumField(eJson, ['energy_today']) ?? 0;
-      const currentPowerW = readNumField(eJson, ['current_power']) ?? 0;
-      const energyLifetimeWh = readNumField(eJson, ['energy_lifetime']);
-      res.json({
-        ok: true,
-        brand,
-        providerName: provider.name,
-        message: `Synced live Enphase System #${stationId}`,
-        telemetry: {
-          dateKey: stamp.dateKey,
-          todayGenKwh: Number((energyTodayWh / 1000).toFixed(2)),
-          livePowerKw: Number((currentPowerW / 1000).toFixed(2)),
-          ...(energyLifetimeWh !== undefined
-            ? { lifetimeKwh: Number((energyLifetimeWh / 1000).toFixed(1)) }
-            : {}),
-          hasSmartMeter: false,
-          syncedAtIso: stamp.iso,
-          syncedAtIst: stamp.ist,
-          statusNote: `Enphase Enlighten v4 · System ${stationId}`,
-        },
-      });
-      return;
-    }
-
-    // Remaining configured ecosystems (Sungrow / GoodWe / Fronius): honest endpoint guidance
+    // Polycab uses direct portal login (/api/inverter/portal-sync)
     res.json({
       ok: false,
       brand,
       providerName: provider.name,
-      message: `${provider.name} region-specific OAuth handshake requires a regional bridge URL. Configure INVERTER_CUSTOM_BRIDGE_URL or import your ${provider.name} daily CSV export directly.`,
+      message: `${provider.name} syncs via Manufacturer Portal Login (/api/inverter/portal-sync).`,
     });
   } catch (err) {
     res.status(502).json({

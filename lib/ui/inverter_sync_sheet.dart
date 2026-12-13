@@ -15,11 +15,10 @@ import 'widgets.dart';
 ///
 /// Two ways to connect: Manufacturer website login, or API integration.
 Future<void> showInverterSyncDialog(BuildContext context, AppState s, {FleetPlant? plant}) =>
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => _InverterSyncDialog(state: s, plant: plant),
-      ),
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _InverterSyncDialog(state: s, plant: plant),
     );
 
 class _InverterSyncDialog extends StatefulWidget {
@@ -36,6 +35,7 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
   late final TextEditingController label, username, password, apiKey, apiSecret, stationId, loggerSn, inverterSn, customUrl;
   bool obscure = true;
   bool busy = false;
+  bool _showOptionalIds = false;
   String statusMsg = '';
   bool statusError = false;
   InverterSnapshot? shown; // newest snapshot for this dialog (spec + generation)
@@ -52,7 +52,7 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
     super.initState();
     current = widget.plant;
     final c = isEmp ? (widget.plant?.cfg ?? InverterConfig()) : s.inverterCfg;
-    authMode = c.authMode == 'api' ? 'api' : 'website';
+    authMode = 'website';
     brand = kInverterBrands.any((b) => b.$1 == c.brand) ? c.brand : kInverterBrands.first.$1;
     label = TextEditingController(text: widget.plant?.label ?? '');
     username = TextEditingController(text: c.username);
@@ -334,32 +334,34 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
   Widget build(BuildContext context) {
     final snap = shown;
     final connected = isEmp ? current != null : s.inverterSnap != null;
-    return Scaffold(
+    final maxH = MediaQuery.sizeOf(context).height * 0.84;
+    return Dialog(
       backgroundColor: C.bg,
-      body: SafeArea(
-        child: Column(children: [
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: C.line, width: 1.2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 420, maxHeight: maxH),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
             color: C.card,
-            padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
             child: Row(children: [
-              IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.arrow_back),
-                tooltip: 'Back',
-              ),
-              const SizedBox(width: 4),
               Container(
-                width: 42,
-                height: 42,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(color: C.chipSun, shape: BoxShape.circle),
-                child: Icon(Icons.electric_bolt, color: C.orange),
+                child: Icon(Icons.electric_bolt, color: C.orange, size: 20),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(isEmp ? (widget.plant == null ? 'Add inverter plant' : 'Inverter connection') : 'Inverter Live Sync',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  Text('Manufacturer Website Login or API Integration', style: TextStyle(color: C.mute, fontSize: 12.5)),
+                  Text(isEmp ? (widget.plant == null ? 'New Inverter Connection' : 'Inverter Connection') : 'Inverter Live Sync',
+                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+                  Text('Manufacturer Website Login', style: TextStyle(color: C.mute, fontSize: 11.5)),
                 ]),
               ),
               Material(
@@ -368,89 +370,153 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: () => Navigator.pop(context),
-                  child: const SizedBox(width: 40, height: 40, child: Icon(Icons.close, size: 20)),
+                  child: const SizedBox(width: 34, height: 34, child: Icon(Icons.close, size: 18)),
                 ),
               ),
             ]),
           ),
           Divider(color: C.line, height: 1),
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              children: [
-                Row(children: [
-                  _modeChip('website', Icons.login, 'Manufacturer Login', 'Portal credentials'),
-                  const SizedBox(width: 10),
-                  _modeChip('api', Icons.api, 'API Integration', 'Key / JSON endpoint'),
-                ]),
-                const SizedBox(height: 14),
-                if (isEmp)
-                  SectionCard(
-                    icon: Icons.label_outline,
-                    title: 'Plant name',
-                    child: TextField(controller: label, decoration: plainField().copyWith(hintText: 'For example: Sharma Residence 5 kW')),
-                  ),
-                SectionCard(
-                  icon: Icons.solar_power_outlined,
-                  title: 'Inverter Manufacturer',
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    DropdownButtonFormField<String>(
-                      key: ValueKey('inv_brand_$brand'),
-                      initialValue: brand,
-                      isExpanded: true,
-                      decoration: plainField(),
-                      items: [for (final b in kInverterBrands) DropdownMenuItem(value: b.$1, child: Text(b.$2))],
-                      onChanged: (v) => setState(() => brand = v ?? brand),
+          Flexible(
+            child: SingleChildScrollView(
+              physics: (_showOptionalIds || stations.length > 1 || snap != null)
+                  ? const ClampingScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Inverter Manufacturer', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 4),
+                        DropdownButtonFormField<String>(
+                          key: ValueKey('inv_brand_$brand'),
+                          initialValue: brand,
+                          isExpanded: true,
+                          decoration: plainField().copyWith(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          ),
+                          items: [for (final b in kInverterBrands) DropdownMenuItem(value: b.$1, child: Text(b.$2, style: const TextStyle(fontSize: 13)))],
+                          onChanged: (v) => setState(() => brand = v ?? brand),
+                        ),
+                      ]),
                     ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
+                    const SizedBox(width: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 18),
+                      child: IconButton.outlined(
+                        tooltip: 'Open ${_brandMeta.$2} Website',
                         onPressed: () => launchUrl(Uri.parse(_brandMeta.$3), mode: LaunchMode.externalApplication),
-                        icon: const Icon(Icons.open_in_new, size: 16),
-                        label: Text('Open ${_brandMeta.$2} Website'),
+                        icon: const Icon(Icons.open_in_new, size: 17),
                       ),
                     ),
                   ]),
-                ),
-                if (authMode == 'website')
-                  SectionCard(
-                    icon: Icons.lock_outline,
-                    title: 'Manufacturer Website Credentials',
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      const FieldLabel('Email / Username'),
-                      TextField(controller: username, keyboardType: TextInputType.emailAddress, decoration: plainField()),
-                      FieldLabel(connected ? 'Password (leave empty to keep the saved one)' : 'Password'),
-                      TextField(controller: password, obscureText: obscure, decoration: plainField(suffix: _eye())),
-                      const FieldLabel('Plant / Station ID (Optional)'),
-                      TextField(controller: stationId, decoration: plainField()),
-                      const FieldLabel('Inverter serial no. (Optional)'),
-                      TextField(controller: inverterSn, decoration: plainField()),
-                      const FieldLabel('Data logger serial no. (Optional)'),
-                      TextField(controller: loggerSn, decoration: plainField()),
-                      const SizedBox(height: 8),
-                      Text('The password is kept in the phone\'s encrypted storage so the values can refresh by themselves.', style: TextStyle(color: C.mute, fontSize: 11.5)),
-                    ]),
-                  )
-                else
-                  SectionCard(
-                    icon: Icons.vpn_key_outlined,
-                    title: 'API Integration Credentials',
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      const FieldLabel('API Key / Key ID / Bearer Token'),
-                      TextField(controller: apiKey, decoration: plainField()),
-                      FieldLabel(connected ? 'API Key Secret (leave empty to keep the saved one)' : 'API Key Secret'),
-                      TextField(controller: apiSecret, obscureText: obscure, decoration: plainField(suffix: _eye())),
-                      const FieldLabel('Station / Plant ID (Optional)'),
-                      TextField(controller: stationId, decoration: plainField()),
-                      const FieldLabel('Custom HTTPS JSON API Endpoint (Optional)'),
-                      TextField(controller: customUrl, keyboardType: TextInputType.url, decoration: plainField()),
-                    ]),
+                  if (isEmp) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: label,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: plainField().copyWith(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        hintText: 'Plant name (optional, e.g. Sharma 5 kW)',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text('Email / Username', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: username,
+                    keyboardType: TextInputType.emailAddress,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: plainField().copyWith(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      hintText: 'portal@email.com',
+                    ),
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    connected ? 'Password (blank keeps saved)' : 'Password',
+                    style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: password,
+                    obscureText: obscure,
+                    style: const TextStyle(fontSize: 13),
+                    decoration: plainField(suffix: _eye()).copyWith(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      hintText: '••••••••',
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() => _showOptionalIds = !_showOptionalIds),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(
+                            _showOptionalIds ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                            size: 16,
+                            color: C.mute,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Optional Station / Serial IDs',
+                            style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                  if (_showOptionalIds) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: stationId,
+                      style: const TextStyle(fontSize: 12.5),
+                      decoration: plainField().copyWith(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        hintText: 'Plant / Station ID (Optional)',
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: inverterSn,
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: plainField().copyWith(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                            hintText: 'Inverter S/N',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: loggerSn,
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: plainField().copyWith(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                            hintText: 'Logger S/N',
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ],
+                  const SizedBox(height: 6),
                 if (statusMsg.isNotEmpty)
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -564,19 +630,15 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
                       label: Text(isEmp ? 'Remove this plant' : 'Disconnect inverter', style: TextStyle(color: C.red)),
                     ),
                   ),
-              ],
-                ),
+                ],
               ),
             ),
           ),
           Divider(color: C.line, height: 1),
           Container(
             color: C.card,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: Row(children: [
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: Row(children: [
                   Expanded(
                     flex: 4,
                     child: TextButton(
@@ -608,8 +670,6 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
                     ),
                   ),
                 ]),
-              ),
-            ),
           ),
         ]),
       ),

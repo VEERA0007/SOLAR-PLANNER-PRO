@@ -33,6 +33,7 @@ import {
   writeJsonAtomicWithMirror,
 } from './storageDriveConfig.ts';
 import { runCloudPortalAdapter } from './cloudPortalSync.ts';
+import { scanXlsxBufferForThreats } from './securityGuard.ts';
 
 const VAULT_FILE_NAME = 'local-inverter-vault.json';
 const EXCEL_FILES = {
@@ -43,17 +44,7 @@ const EXCEL_FILES = {
 
 export type ServerExcelKind = keyof typeof EXCEL_FILES;
 
-const VALID_BRANDS = new Set<InverterBrandId>([
-  'solarman',
-  'growatt',
-  'soliscloud',
-  'sungrow',
-  'goodwe',
-  'polycab',
-  'fronius',
-  'enphase',
-  'custom_bridge',
-]);
+const VALID_BRANDS = new Set<InverterBrandId>(['soliscloud', 'polycab']);
 
 const VALID_METER_MODES = new Set<InverterMeterMode>(['auto', 'generation_only', 'full_meter']);
 const VALID_AUTO_SYNC = new Set([0, 5, 15, 30, 60]);
@@ -245,14 +236,7 @@ function optCoord(val: unknown, min: number, max: number): number | undefined {
 function normalizeBrand(raw: unknown): InverterBrandId {
   const s = clampStr(raw, 40).toLowerCase().replace(/[\s-]+/g, '_');
   if (VALID_BRANDS.has(s as InverterBrandId)) return s as InverterBrandId;
-  if (s.includes('solis')) return 'soliscloud';
-  if (s.includes('solarman') || s.includes('deye') || s.includes('sofar')) return 'solarman';
-  if (s.includes('growatt')) return 'growatt';
-  if (s.includes('sungrow')) return 'sungrow';
-  if (s.includes('goodwe') || s.includes('sems')) return 'goodwe';
   if (s.includes('polycab')) return 'polycab';
-  if (s.includes('fronius')) return 'fronius';
-  if (s.includes('enphase')) return 'enphase';
   return 'soliscloud';
 }
 
@@ -1323,11 +1307,12 @@ export function registerServerExcelVaultRoutes(app: Express): void {
     try {
       const cleaned = base64.includes(',') ? base64.split(',').pop() || '' : base64;
       const buffer = Buffer.from(cleaned, 'base64');
-      // Verify ZIP/XLSX magic signature (PK\x03\x04)
-      if (buffer.length < 4 || buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
+      // Full binary signature, VBA macro, ActiveX/OLE, XXE, EICAR & zip-bomb scan
+      const threatCheck = scanXlsxBufferForThreats(buffer, 6 * 1024 * 1024);
+      if (!threatCheck.safe) {
         res.status(400).json({
           ok: false,
-          error: 'Invalid Excel file. Please upload a standard .xlsx workbook.',
+          error: threatCheck.reason || 'Invalid or unsafe Excel file rejected.',
         });
         return;
       }
@@ -1358,6 +1343,14 @@ export function registerServerExcelVaultRoutes(app: Express): void {
       for (const kind of ['customers', 'employees', 'inverters'] as ServerExcelKind[]) {
         const diskFile = readBufferFromActiveDrive(EXCEL_FILES[kind]);
         if (diskFile && diskFile.buffer.length >= 4 && diskFile.buffer[0] === 0x50) {
+          const threatCheck = scanXlsxBufferForThreats(diskFile.buffer, 6 * 1024 * 1024);
+          if (!threatCheck.safe) {
+            res.status(400).json({
+              ok: false,
+              error: `${EXCEL_FILES[kind]}: ${threatCheck.reason || 'Unsafe spreadsheet rejected.'}`,
+            });
+            return;
+          }
           summary[kind] = await importExcelBuffer(kind, diskFile.buffer);
         } else {
           summary[kind] = { imported: 0, skipped: 0 };

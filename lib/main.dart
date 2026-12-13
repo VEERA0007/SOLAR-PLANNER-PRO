@@ -43,6 +43,7 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
   Timer? _orgSync;
   Timer? _updateWatch;
   final GlobalKey<NavigatorState> navKey = GlobalKey<NavigatorState>();
+  final _PopupScrollLockObserver _popupObserver = _PopupScrollLockObserver();
 
   @override
   void initState() {
@@ -110,6 +111,7 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
         final theme = buildTheme(dark);
         return MaterialApp(
           navigatorKey: navKey,
+          navigatorObservers: [_popupObserver],
           title: 'Solar Planner Pro',
           debugShowCheckedModeBanner: false,
           theme: theme.copyWith(
@@ -154,23 +156,46 @@ class _ShellState extends State<Shell> {
 
   bool _navVisible = true;
   int _lastTab = -1;
+  Timer? _navRevealTimer;
 
   AppState get state => widget.state;
+
+  void _scheduleNavReveal() {
+    _navRevealTimer?.cancel();
+    _navRevealTimer = Timer(const Duration(milliseconds: 1050), () {
+      if (mounted && !_navVisible) {
+        setState(() => _navVisible = true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _navRevealTimer?.cancel();
+    super.dispose();
+  }
 
   bool _handleScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
     final pixels = n.metrics.pixels;
     final maxExt = n.metrics.maxScrollExtent;
     if (pixels <= 20 || maxExt <= 24) {
+      _navRevealTimer?.cancel();
       if (!_navVisible) setState(() => _navVisible = true);
       return false;
     }
     if (n is UserScrollNotification) {
       if (n.direction == ScrollDirection.reverse && pixels > 32) {
+        _navRevealTimer?.cancel();
         if (_navVisible) setState(() => _navVisible = false);
       } else if (n.direction == ScrollDirection.forward) {
+        _navRevealTimer?.cancel();
         if (!_navVisible) setState(() => _navVisible = true);
+      } else if (n.direction == ScrollDirection.idle && !_navVisible) {
+        _scheduleNavReveal();
       }
+    } else if (n is ScrollEndNotification && !_navVisible) {
+      _scheduleNavReveal();
     }
     return false;
   }
@@ -228,7 +253,9 @@ class _ShellState extends State<Shell> {
                       alignment: Alignment.topCenter,
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 1360),
-                        child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
+                        child: _PopupBackgroundLock(
+                          child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
+                        ),
                       ),
                     ),
                   ),
@@ -255,47 +282,13 @@ class _ShellState extends State<Shell> {
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 820),
-                      child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
-                    ),
-                  ),
-                ),
-              ),
-              if (!_navVisible)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 6 + MediaQuery.paddingOf(context).bottom,
-                  child: Center(
-                    child: GestureDetector(
-                      onTap: () => setState(() => _navVisible = true),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: (darkNow ? const Color(0xFF1C1C1E) : Colors.white).withValues(alpha: 0.84),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: (darkNow ? Colors.white : Colors.black).withValues(alpha: 0.14),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: darkNow ? 0.45 : 0.12),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Container(
-                          width: 34,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: (darkNow ? Colors.white : Colors.black).withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                        ),
+                      child: _PopupBackgroundLock(
+                        child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
                       ),
                     ),
                   ),
                 ),
+              ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -330,7 +323,11 @@ class _ShellState extends State<Shell> {
   }
 }
 
-/// Floating frosted Liquid-Glass capsule bottom navigation bar.
+/// Compact floating capsule bottom navigation bar:
+/// - Yellow-to-green gradient outer capsule border
+/// - Reduced overall bar height & width
+/// - Circle ring ONLY on the middle Estimator tab when selected (orange-to-yellow circular border, no yellow fill)
+/// - Calculator icon outline frame in yellow when Estimator is selected
 class _NavBar extends StatelessWidget {
   final int index;
   final bool dark;
@@ -341,15 +338,15 @@ class _NavBar extends StatelessWidget {
   IconData _glyphFor(SolarIconKind kind) {
     switch (kind) {
       case SolarIconKind.home:
-        return Icons.home_rounded;
-      case SolarIconKind.estimator:
-        return Icons.grid_view_rounded;
-      case SolarIconKind.appliance:
-        return Icons.bolt_rounded;
+        return Icons.home_outlined;
       case SolarIconKind.inverter:
-        return Icons.sensors_rounded;
+        return Icons.bolt_outlined;
+      case SolarIconKind.estimator:
+        return Icons.calculate_outlined;
+      case SolarIconKind.appliance:
+        return Icons.kitchen_outlined;
       case SolarIconKind.service:
-        return Icons.build_rounded;
+        return Icons.build_outlined;
       default:
         return Icons.circle_outlined;
     }
@@ -357,113 +354,179 @@ class _NavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final slot = MediaQuery.sizeOf(context).width.clamp(0, 460) / items.length;
-    final fs = (slot / 7.8).clamp(9.4, 11.8).toDouble();
-    final activeColor = dark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
-    final inactiveColor = dark
-        ? Colors.white.withValues(alpha: 0.94)
-        : const Color(0xFF1C1C1E).withValues(alpha: 0.88);
-    final glassFill = dark
-        ? const Color(0xFF1C1C1E).withValues(alpha: 0.78)
-        : Colors.white.withValues(alpha: 0.78);
-    final rimColor = dark
-        ? Colors.white.withValues(alpha: 0.18)
-        : Colors.white.withValues(alpha: 0.90);
-    final activePill = dark
-        ? Colors.white.withValues(alpha: 0.10)
-        : Colors.black.withValues(alpha: 0.06);
+    final w = MediaQuery.sizeOf(context).width;
+    final slot = w.clamp(0, 380) / items.length;
+    final fs = (slot / 8.2).clamp(8.5, 10.0).toDouble();
+    final activeOrange = dark ? const Color(0xFFFB923C) : const Color(0xFFEA580C);
+    final activeYellowIcon = dark ? const Color(0xFFFACC15) : const Color(0xFFEAB308);
+    final inactiveColor = dark ? const Color(0xFFCBD5E1) : const Color(0xFF374151);
+    final barFill = dark ? const Color(0xFF111827) : Colors.white;
+
+    const outerRimGradient = LinearGradient(
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      colors: [
+        Color(0xFFFACC15), // warm yellow
+        Color(0xFF84CC16), // lime bridge
+        Color(0xFF16A34A), // emerald green
+      ],
+    );
+
+    const estimatorRingGradient = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        Color(0xFFF97316), // orange
+        Color(0xFFF59E0B), // amber
+        Color(0xFFFACC15), // yellow
+      ],
+    );
 
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(MediaQuery.sizeOf(context).width < 380 ? 10 : 14, 0, MediaQuery.sizeOf(context).width < 380 ? 10 : 14, 20),
+        padding: EdgeInsets.fromLTRB(w < 380 ? 14 : 18, 0, w < 380 ? 14 : 18, 12),
         child: Center(
           heightFactor: 1,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+            constraints: const BoxConstraints(maxWidth: 380),
             child: Container(
+              padding: const EdgeInsets.all(1.8),
               decoration: BoxDecoration(
+                gradient: outerRimGradient,
                 borderRadius: BorderRadius.circular(999),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: dark ? 0.52 : 0.14),
-                    blurRadius: 28,
-                    offset: const Offset(0, 10),
+                    color: Colors.black.withValues(alpha: dark ? 0.46 : 0.11),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
                   ),
                 ],
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                  child: Container(
-                    height: 66,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: glassFill,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: rimColor, width: 1.0),
-                    ),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: Row(children: [
-                        for (var i = 0; i < items.length; i++)
-                          Expanded(
-                            child: InkWell(
-                              onTap: () => onTap(i),
-                              borderRadius: BorderRadius.circular(999),
-                              splashColor: activeColor.withValues(alpha: 0.14),
-                              highlightColor: activePill,
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
-                                curve: Curves.easeOutCubic,
-                                decoration: BoxDecoration(
-                                  color: i == index ? activePill : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      _glyphFor(items[i].$1),
-                                      size: 24,
-                                      color: i == index ? activeColor : inactiveColor,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                                      child: SizedBox(
-                                        height: 14,
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            items[i].$2,
-                                            maxLines: 1,
-                                            textScaler: TextScaler.noScaling,
-                                            style: TextStyle(
-                                              fontSize: fs,
-                                              fontWeight: i == index ? FontWeight.w700 : FontWeight.w600,
-                                              color: i == index ? activeColor : inactiveColor,
-                                              letterSpacing: -0.1,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+              child: Container(
+                height: 54,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                decoration: BoxDecoration(
+                  color: barFill,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Row(children: [
+                    for (var i = 0; i < items.length; i++)
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => onTap(i),
+                          borderRadius: BorderRadius.circular(999),
+                          splashColor: const Color(0xFFF97316).withValues(alpha: 0.12),
+                          child: _buildTabItem(
+                            kind: items[i].$1,
+                            label: items[i].$2,
+                            selected: i == index,
+                            fs: fs,
+                            barFill: barFill,
+                            activeOrange: activeOrange,
+                            activeYellowIcon: activeYellowIcon,
+                            inactiveColor: inactiveColor,
+                            estimatorRingGradient: estimatorRingGradient,
                           ),
-                      ]),
-                    ),
-                  ),
+                        ),
+                      ),
+                  ]),
                 ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTabItem({
+    required SolarIconKind kind,
+    required String label,
+    required bool selected,
+    required double fs,
+    required Color barFill,
+    required Color activeOrange,
+    required Color activeYellowIcon,
+    required Color inactiveColor,
+    required Gradient estimatorRingGradient,
+  }) {
+    final isEstimator = kind == SolarIconKind.estimator;
+
+    if (isEstimator) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            width: 32,
+            height: 32,
+            padding: selected ? const EdgeInsets.all(2.0) : EdgeInsets.zero,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: selected ? estimatorRingGradient : null,
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? barFill : Colors.transparent,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                _glyphFor(kind),
+                size: 19,
+                color: selected ? activeYellowIcon : inactiveColor,
+              ),
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontSize: fs,
+              height: 1.0,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? activeOrange : inactiveColor,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          _glyphFor(kind),
+          size: 20,
+          color: selected ? activeOrange : inactiveColor,
+        ),
+        const SizedBox(height: 2),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              fontSize: fs,
+              height: 1.05,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? activeOrange : inactiveColor,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -604,6 +667,66 @@ class _DesktopSidebar extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+final ValueNotifier<bool> _popupOpenNotifier = ValueNotifier<bool>(false);
+
+class _PopupScrollLockObserver extends NavigatorObserver {
+  int _popupCount = 0;
+
+  void _update(int delta) {
+    _popupCount = (_popupCount + delta).clamp(0, 100);
+    final locked = _popupCount > 0;
+    if (_popupOpenNotifier.value != locked) {
+      _popupOpenNotifier.value = locked;
+    }
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) _update(1);
+    super.didPush(route, previousRoute);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) _update(-1);
+    super.didPop(route, previousRoute);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) _update(-1);
+    super.didRemove(route, previousRoute);
+  }
+}
+
+class _LockedScrollBehavior extends ScrollBehavior {
+  const _LockedScrollBehavior();
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) => const NeverScrollableScrollPhysics();
+}
+
+/// Freezes background scroll physics & pointer events whenever ANY popup/dialog/sheet is open.
+class _PopupBackgroundLock extends StatelessWidget {
+  final Widget child;
+  const _PopupBackgroundLock({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: _popupOpenNotifier,
+      builder: (context, locked, _) {
+        final content = locked
+            ? ScrollConfiguration(
+                behavior: const _LockedScrollBehavior(),
+                child: child,
+              )
+            : child;
+        return IgnorePointer(ignoring: locked, child: content);
+      },
     );
   }
 }

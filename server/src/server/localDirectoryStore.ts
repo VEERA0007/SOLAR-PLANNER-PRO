@@ -25,17 +25,7 @@ const TICKET_HASH_SALT = 'solar_planner_ticket_v1_474531b1';
 const STORE_FILE_NAME = 'local-solar-directory.json';
 
 const VALID_MODULES = new Set<EmployeeModuleKey>(ALL_EMPLOYEE_MODULES);
-const VALID_BRANDS = new Set([
-  'solarman',
-  'growatt',
-  'soliscloud',
-  'sungrow',
-  'goodwe',
-  'polycab',
-  'fronius',
-  'enphase',
-  'custom_bridge',
-]);
+const VALID_BRANDS = new Set(['soliscloud', 'polycab']);
 const VALID_METER_MODES = new Set(['auto', 'generation_only', 'full_meter']);
 const VALID_CONNECTIVITY = new Set(['wifi', 'esim', 'lan']);
 const VALID_CONN_MODES = new Set(['local_wifi_ip', 'https_bridge', 'cloud_api']);
@@ -237,8 +227,8 @@ export function isValidServerSyncActor(role: UserRole | null, ticketHash: string
   if (ticket) {
     return ticket.role === role && ticket.active;
   }
-  // Allow built-in starter credentials or cloud-provisioned 64-char credential hashes when local store has no override
-  return STARTER_TICKET_HASHES.has(ticketHash) || Object.keys(store.tickets).length === 0;
+  // Strictly allow only verified active tickets or built-in starter credentials (never arbitrary hashes)
+  return STARTER_TICKET_HASHES.has(ticketHash);
 }
 
 export interface ResolvedServerRoleSession {
@@ -1410,8 +1400,13 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
   });
 
   // 15. Cloud-Admin Helper: Allow Cloud Admin Console to pull pending Employee name updates
-  // Note: Strictly requires knowing exact 64-char ticketHashes from Firestore directory_employees!
+  // Note: Strictly rate-limited and requires knowing exact 64-char ticketHashes from Firestore directory_employees!
   app.post('/api/local-directory/match-employee-name-updates', (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`match_name:${ip}`, 30, 10 * 60 * 1000)) {
+      res.status(429).json({ ok: false, error: 'Too many requests. Please retry shortly.' });
+      return;
+    }
     const hashes = Array.isArray(req.body?.ticketHashes) ? req.body.ticketHashes.slice(0, 200) : [];
     const validHashes = hashes.filter(isHexHash64);
     if (validHashes.length === 0) {
@@ -1428,6 +1423,11 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
   });
 
   app.post('/api/local-directory/ack-employee-name-update', (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`ack_name:${ip}`, 30, 10 * 60 * 1000)) {
+      res.status(429).json({ ok: false, error: 'Too many requests. Please retry shortly.' });
+      return;
+    }
     const ticketHash = req.body?.ticketHash;
     const expectedUpdatedAtIso = clampStr(req.body?.updatedAtIso, 40);
     if (!isHexHash64(ticketHash)) {

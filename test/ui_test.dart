@@ -633,7 +633,7 @@ void main() {
       await t.pumpWidget(Harness(s));
       await t.pump(const Duration(seconds: 1));
       expect(t.takeException(), isNull);
-      expect(s.visibleTabs, [0, 1, 2, 3, 4]);
+      expect(s.visibleTabs, [0, 3, 1, 2, 4]);
       expect(find.text('Attendance'), findsWidgets);
       expect(find.text('Leads'), findsWidgets);
       expect(find.text('Quick Estimator'), findsWidgets);

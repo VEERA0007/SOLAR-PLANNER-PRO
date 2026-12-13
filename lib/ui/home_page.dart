@@ -7,6 +7,7 @@ import '../core/store.dart';
 import '../core/sun.dart';
 import 'energy_detail_pages.dart';
 import 'inverter_sync_sheet.dart';
+import 'inverter_tab.dart';
 import 'om_alerts.dart';
 import 'location_sheet.dart';
 import 'weather_compass_pages.dart';
@@ -283,7 +284,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 Text(
                   snap == null
-                      ? 'Manufacturer Website Login · API Integration'
+                      ? 'Manufacturer Website Login'
                       : '${snap.currentKw.toStringAsFixed(2)} kW live · ${fmt1(snap.todayKwh)} kWh today · Logger ${snap.loggerStatus}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -294,6 +295,23 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(width: 8),
             if (connected) ...[
               OmBadgeButton(state: s),
+              const SizedBox(width: 6),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(title: const Text('Inverter Fleet & Details')),
+                      body: InverterTab(state: s),
+                    ),
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(color: C.chipGreen, borderRadius: BorderRadius.circular(12)),
+                  child: Text('Fleet', style: TextStyle(color: C.green, fontWeight: FontWeight.w800, fontSize: 12)),
+                ),
+              ),
               const SizedBox(width: 6),
             ],
             Container(

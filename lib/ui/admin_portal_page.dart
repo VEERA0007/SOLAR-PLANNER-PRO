@@ -147,7 +147,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                         TextField(controller: nameCtrl, decoration: plainField().copyWith(labelText: 'Plant Name *')),
                         const SizedBox(height: 10),
                         DropdownButtonFormField<String>(
-                          initialValue: brand,
+                          initialValue: kInverterBrands.any((b) => b.$1 == brand) ? brand : kInverterBrands.first.$1,
                           decoration: plainField().copyWith(labelText: 'Inverter Brand'),
                           items: [for (final b in kInverterBrands) DropdownMenuItem(value: b.$1, child: Text(b.$2))],
                           onChanged: (v) => setDlg(() => brand = v ?? brand),

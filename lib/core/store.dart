@@ -469,7 +469,7 @@ class AppState extends ChangeNotifier {
   void saveRecords() { _save('records', records.map((e) => e.toJson()).toList()); notifyListeners(); }
   // Tabs keep fixed numbers: 0 Home, 1 Estimator, 2 Appliance, 3 Inverter, 4 Service.
   // A customer never sees Estimator or Inverter, an employee sees all five.
-  List<int> get visibleTabs => isEmployee ? const [0, 1, 2, 3, 4] : const [0, 2, 4];
+  List<int> get visibleTabs => isEmployee ? const [0, 3, 1, 2, 4] : const [0, 2, 4];
   void setTab(int i) {
     tab = visibleTabs.contains(i) ? i : 0;
     notifyListeners();

@@ -2,16 +2,7 @@
  * Universal Multi-Brand Solar Inverter Sync Hub — Domain Types
  */
 
-export type InverterBrandId =
-  | 'solarman'
-  | 'growatt'
-  | 'soliscloud'
-  | 'sungrow'
-  | 'goodwe'
-  | 'polycab'
-  | 'fronius'
-  | 'enphase'
-  | 'custom_bridge';
+export type InverterBrandId = 'soliscloud' | 'polycab';
 
 export type InverterMeterMode = 'auto' | 'generation_only' | 'full_meter';
 
@@ -28,7 +19,7 @@ export type InverterSyncSource =
   | 'app_screenshot'
   | 'csv_import';
 
-export type InverterHubTab = 'logger_sync' | 'manual_entry' | 'daily_logs';
+export type InverterHubTab = 'logger_sync' | 'manual_entry' | 'daily_logs' | 'multi_plant';
 
 export type InverterAuthMode = 'website' | 'api';
 
