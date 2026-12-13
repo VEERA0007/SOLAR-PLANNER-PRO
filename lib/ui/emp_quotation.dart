@@ -215,8 +215,12 @@ class _QuotationPageState extends State<QuotationPage> {
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: _drop('Category', category, const ['Residential', 'Commercial', 'Industrial'], (v) {
+                          child: _drop('Category', category, const ['Residential', 'Commercial', 'Industrial', 'Agricultural'], (v) {
                             category = v;
+                            final u = math.max(100.0, _d(units, 300));
+                            final key = v.toLowerCase() == 'residential' ? 'domestic' : v.toLowerCase();
+                            tariff.text = s.st.cat(key).marginal(u).toStringAsFixed(2);
+                            subsidy = v == 'Residential' && standard == 'DCR';
                             setState(() {});
                           }),
                         ),

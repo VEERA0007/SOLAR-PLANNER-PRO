@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/accounts.dart';
 import '../core/calc.dart';
+import '../core/emp_data.dart';
 import '../core/media_cache.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
@@ -189,7 +190,7 @@ class _CustomerProfileState extends State<_CustomerProfile> with SingleTickerPro
 }
 
 // =====================================================================================
-// Employee
+// Employee (Editable Personal Info + Read-Only Official Info + 5-Tier Hierarchy)
 // =====================================================================================
 class _EmployeeProfile extends StatefulWidget {
   final AppState state;
@@ -200,15 +201,52 @@ class _EmployeeProfile extends StatefulWidget {
 
 class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerProviderStateMixin {
   late final TabController tabs = TabController(length: 2, vsync: this);
+  late final TextEditingController fullNameCtrl;
+  late final TextEditingController personalPhoneCtrl;
+  late final TextEditingController personalEmailCtrl;
+  late final TextEditingController personalAddrCtrl;
+  late final TextEditingController bloodCtrl;
+  late final TextEditingController emergencyCtrl;
   bool busy = false;
   String msg = '';
-
   AppState get s => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = s.account;
+    final p = s.emp.personalInfo;
+    fullNameCtrl = TextEditingController(text: p.fullName.isNotEmpty ? p.fullName : (a?.name ?? ''));
+    personalPhoneCtrl = TextEditingController(text: p.personalPhone);
+    personalEmailCtrl = TextEditingController(text: p.personalEmail.isNotEmpty ? p.personalEmail : (a?.email ?? ''));
+    personalAddrCtrl = TextEditingController(text: p.personalAddress);
+    bloodCtrl = TextEditingController(text: p.bloodGroup);
+    emergencyCtrl = TextEditingController(text: p.emergencyContact.isNotEmpty ? p.emergencyContact : (a?.emergencyContact ?? ''));
+  }
 
   @override
   void dispose() {
     tabs.dispose();
+    fullNameCtrl.dispose();
+    personalPhoneCtrl.dispose();
+    personalEmailCtrl.dispose();
+    personalAddrCtrl.dispose();
+    bloodCtrl.dispose();
+    emergencyCtrl.dispose();
     super.dispose();
+  }
+
+  void _savePersonal() {
+    s.emp.savePersonalInfo(EmployeePersonalInfo(
+      fullName: fullNameCtrl.text.trim(),
+      personalPhone: personalPhoneCtrl.text.trim(),
+      personalEmail: personalEmailCtrl.text.trim(),
+      personalAddress: personalAddrCtrl.text.trim(),
+      bloodGroup: bloodCtrl.text.trim(),
+      emergencyContact: emergencyCtrl.text.trim(),
+    ));
+    setState(() => msg = 'Personal details saved.');
+    toast(context, 'Personal information updated');
   }
 
   Future<void> _upload(ImageSource src) async {
@@ -230,14 +268,12 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
         ticketHash: s.syncTicketHash,
       );
       if (!kIsWeb && old.isNotEmpty && !old.startsWith('data:') && old != saved) {
-        try {
-          File(old).deleteSync();
-        } catch (_) {}
+        try { File(old).deleteSync(); } catch (_) {}
       }
       s.emp.setPhoto(saved);
       if (mounted) setState(() => msg = 'Photo updated.');
     } catch (_) {
-      if (mounted) setState(() => msg = 'Could not read the photo. Allow Camera / Photos in the phone Settings and try again.');
+      if (mounted) setState(() => msg = 'Could not read the photo. Allow Camera / Photos permission.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -250,31 +286,10 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.photo_camera_outlined),
-            title: const Text('Take a photo'),
-            onTap: () {
-              Navigator.pop(ctx);
-              _upload(ImageSource.camera);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('Choose from gallery'),
-            onTap: () {
-              Navigator.pop(ctx);
-              _upload(ImageSource.gallery);
-            },
-          ),
+          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo'), onTap: () { Navigator.pop(ctx); _upload(ImageSource.camera); }),
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () { Navigator.pop(ctx); _upload(ImageSource.gallery); }),
           if (s.emp.photo.isNotEmpty)
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: C.red),
-              title: Text('Remove photo', style: TextStyle(color: C.red)),
-              onTap: () {
-                Navigator.pop(ctx);
-                s.emp.setPhoto('');
-              },
-            ),
+            ListTile(leading: Icon(Icons.delete_outline, color: C.red), title: Text('Remove photo', style: TextStyle(color: C.red)), onTap: () { Navigator.pop(ctx); s.emp.setPhoto(''); }),
         ]),
       ),
     );
@@ -285,44 +300,68 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
     final a = s.account;
     final img = photoImage(s.emp.photo);
     final me = a?.designation ?? '';
-    final offLat = kOfficeLat ?? s.emp.officeLat;
-    final offLng = kOfficeLng ?? s.emp.officeLng;
+    final displayName = s.emp.personalInfo.fullName.isNotEmpty
+        ? s.emp.personalInfo.fullName
+        : ((a?.name.isNotEmpty ?? false) ? a!.name : 'Employee');
 
     final details = ListenableBuilder(
       listenable: s.emp,
-      builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
-        _lockNote('These details come from the company record. Only the photo can be changed here.'),
+      builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 18), children: [
+        SectionCard(
+          icon: Icons.person_outline,
+          title: 'Personal Information (Editable)',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            TextField(controller: fullNameCtrl, decoration: plainField().copyWith(labelText: 'Full Name')),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: TextField(controller: personalPhoneCtrl, keyboardType: TextInputType.phone, decoration: plainField().copyWith(labelText: 'Personal Phone'))),
+              const SizedBox(width: 10),
+              Expanded(child: TextField(controller: bloodCtrl, decoration: plainField().copyWith(labelText: 'Blood Group'))),
+            ]),
+            const SizedBox(height: 10),
+            TextField(controller: personalEmailCtrl, keyboardType: TextInputType.emailAddress, decoration: plainField().copyWith(labelText: 'Personal Email')),
+            const SizedBox(height: 10),
+            TextField(controller: personalAddrCtrl, maxLines: 2, decoration: plainField().copyWith(labelText: 'Personal Address')),
+            const SizedBox(height: 10),
+            TextField(controller: emergencyCtrl, decoration: plainField().copyWith(labelText: 'Emergency Contact')),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _savePersonal,
+              icon: const Icon(Icons.save_outlined, size: 18),
+              label: const Text('Save Personal Info', style: TextStyle(fontWeight: FontWeight.w800)),
+              style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(46)),
+            ),
+          ]),
+        ),
         SectionCard(
           icon: Icons.badge_outlined,
-          title: 'Employee details',
+          title: 'Official Information',
           child: Column(children: [
-            InfoRow('Name', _or(a?.name ?? '')),
+            InfoRow('Company Mobile', '+91 ${s.loginMobile}'),
             InfoRow('Designation', _or(a?.designation ?? '')),
-            InfoRow('Mobile', '+91 ${s.loginMobile}'),
             InfoRow('Email', _or(a?.email ?? '')),
             InfoRow('Employee ID', _or(a?.employeeId ?? '')),
             InfoRow('Department', _or(a?.department ?? '')),
             InfoRow('Branch / office', _or(a?.branch ?? '')),
             InfoRow('Reporting to', _or(a?.reportingTo ?? '')),
             InfoRow('Date of joining', _or(a?.joined ?? '')),
-            InfoRow('Emergency contact', _or(a?.emergencyContact ?? '')),
-          ]),
-        ),
-        SectionCard(
-          icon: Icons.business_outlined,
-          title: 'Attendance',
-          child: Column(children: [
-            InfoRow('Office location', offLat == null || offLng == null ? 'Not set' : '${offLat.toStringAsFixed(5)}, ${offLng.toStringAsFixed(5)}'),
-            InfoRow('Office radius', '${kOfficeRadiusM.round()} m'),
           ]),
         ),
       ]),
     );
 
     final hier = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
-      Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Company hierarchy, top to bottom', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5))),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text('Hierarchy: BDE → Sales Manager → Vice President → CEO → MD', style: TextStyle(color: C.mute, fontWeight: FontWeight.w700, fontSize: 12.5)),
+      ),
       for (var i = 0; i < kHierarchy.length; i++)
-        _HierRow(title: kHierarchy[i], level: i, last: i == kHierarchy.length - 1, you: kHierarchy[i] == me),
+        _HierRow(
+          title: kHierarchy[i],
+          level: i,
+          last: i == kHierarchy.length - 1,
+          you: kHierarchy[i].toLowerCase() == me.toLowerCase(),
+        ),
     ]);
 
     return _shell(
@@ -347,7 +386,7 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text((a?.name.isNotEmpty ?? false) ? a!.name : 'Employee', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+            Text(displayName, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
             Text(me.isEmpty ? '+91 ${s.loginMobile}' : '$me · +91 ${s.loginMobile}', style: TextStyle(color: C.mute, fontSize: 13), overflow: TextOverflow.ellipsis),
             if (msg.isNotEmpty) Text(msg, style: TextStyle(color: C.sky, fontSize: 12)),
           ]),
@@ -366,7 +405,6 @@ class _HierRow extends StatelessWidget {
   final int level;
   final bool last, you;
   const _HierRow({required this.title, required this.level, required this.last, required this.you});
-
   @override
   Widget build(BuildContext context) {
     final c = you ? C.orange : C.sky;
@@ -386,7 +424,7 @@ class _HierRow extends StatelessWidget {
             decoration: BoxDecoration(color: you ? c.withValues(alpha: .12) : C.card2, borderRadius: BorderRadius.circular(16), border: Border.all(color: you ? c : C.line)),
             child: Row(children: [
               Expanded(child: Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: you ? c : null))),
-              Text('L${level + 1}', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              Text('L${kHierarchy.length - level}', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w700)),
               if (you) ...[const SizedBox(width: 8), const Tag('You', Colors.orange)],
             ]),
           ),

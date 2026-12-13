@@ -96,9 +96,16 @@ if defined APP_3000_DIR if exist "%APP_3000_DIR%\server.ts" (
   echo.
   echo [3000] Preparing Solar Planner in "%APP_3000_DIR%"...
   pushd "%APP_3000_DIR%"
+  findstr /C:"solar-planner-desktop" package.json >nul 2>nul
+  if not errorlevel 1 (
+    echo [ERROR] "%APP_3000_DIR%\package.json" is the desktop Electron package.json!
+    echo [FIX]   Copy the ROOT package.json from solar-planner.zip ^(name: "solar-planner"^), NOT desktop\package.json.
+    popd
+    goto :after_3000
+  )
   if not exist ".env" if exist ".env.example" copy ".env.example" ".env" >nul
   if not exist "node_modules\exceljs" (
-    echo [3000] Installing / updating dependencies ^(including exceljs^)...
+    echo [3000] Installing / updating dependencies ^(including express ^& exceljs^)...
     call npm install --legacy-peer-deps
   )
   if not exist "dist\index.html" (
@@ -107,10 +114,11 @@ if defined APP_3000_DIR if exist "%APP_3000_DIR%\server.ts" (
   )
   popd
   echo [3000] Launching Solar Planner Server on http://localhost:3000 ...
-  start "Solar Planner Server (Port 3000)" /D "%APP_3000_DIR%" cmd /k "set PORT=3000&& set NODE_ENV=production&& npm start"
+  start "Solar Planner Server (Port 3000)" /D "%APP_3000_DIR%" cmd /k "set PORT=3000&& set NODE_ENV=production&& node server.ts"
 ) else (
   echo [WARN] Port 3000 folder not found. Place Solar Planner in D:\SOLAR PLANNER\SOLAR-PLANNER or D:\SOLAR PLANNER.
 )
+:after_3000
 
 :: ---- 2. Prepare & Launch Port 3001 (Solar Planner Pro Server) ----
 if defined APP_3001_DIR if exist "%APP_3001_DIR%\server.ts" (

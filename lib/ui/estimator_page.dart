@@ -391,6 +391,11 @@ class _EstimatorPageState extends State<EstimatorPage> {
         uscEbillUrl = res.ebillUrl;
         syncedUscNo = clean;
         syncedUscDiscom = s.discom.name;
+        final subEval = evaluateSubsidyForCategory(res.tariffCategory, isHt: res.isHt);
+        category = subEval.categoryKey;
+        s.prefs.category = subEval.categoryKey == 'residential' ? 'domestic' : subEval.categoryKey;
+        if (!subEval.subsidyEligible) dcr = false;
+        tariffOverride.text = s.st.cat(s.prefs.category).marginal(res.avgMonthlyUnits > 0 ? res.avgMonthlyUnits : 300.0).toStringAsFixed(2);
         if (res.avgMonthlyUnits > 0) {
           units.text = res.avgMonthlyUnits.round().toString();
           final estBill = _num(tariffOverride) > 0
@@ -405,7 +410,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
         final verifiedCount = res.history.where((m) => m.verified).length;
         uscMsg = 'Synced ${res.history.isNotEmpty ? '${res.history.length} months' : 'live bill'}'
             '${verifiedCount > 0 ? ' ($verifiedCount verified)' : ''} · '
-            'Avg ${res.avgMonthlyUnits.round()} kWh/mo'
+            'Avg ${res.avgMonthlyUnits.round()} kWh/mo · ${subEval.displayCategory} (${subEval.subsidyEligible ? 'Subsidy Eligible' : 'No Subsidy'})'
             '${res.consumerName.isNotEmpty ? ' · ${res.consumerName}' : ''}';
       });
       s.addUscHistory(UscHistoryItem(
@@ -1826,19 +1831,33 @@ class _EstimatorPageState extends State<EstimatorPage> {
           const SizedBox(height: 8),
           Row(children: [
             catTile('residential', 'Residential', dcr ? 'Govt Subsidy' : 'Open Capex', () {
-              setState(() => category = 'residential');
               s.prefs.category = 'domestic';
               s.savePrefs();
+              final nextRate = s.st.cat('domestic').marginal(_units > 0 ? _units : 300.0);
+              setState(() {
+                category = 'residential';
+                tariffOverride.text = nextRate.toStringAsFixed(2);
+              });
             }),
             const SizedBox(width: 6),
             catTile('commercial', 'Commercial', dcr ? 'ALMM Spec' : 'Lower Cost', () {
-              setState(() => category = 'commercial');
               s.prefs.category = 'commercial';
               s.savePrefs();
+              final nextRate = s.st.cat('commercial').marginal(_units > 0 ? _units : 300.0);
+              setState(() {
+                category = 'commercial';
+                tariffOverride.text = nextRate.toStringAsFixed(2);
+              });
             }),
             const SizedBox(width: 6),
             catTile('agricultural', 'Agricultural', dcr ? 'PM-KUSUM' : 'Captive', () {
-              setState(() => category = 'agricultural');
+              s.prefs.category = 'agricultural';
+              s.savePrefs();
+              final nextRate = s.st.cat('agricultural').marginal(_units > 0 ? _units : 300.0);
+              setState(() {
+                category = 'agricultural';
+                tariffOverride.text = nextRate.toStringAsFixed(2);
+              });
             }),
           ]),
           const SizedBox(height: 12),

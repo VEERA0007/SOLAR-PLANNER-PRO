@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/backend_service.dart';
-import '../core/firebase_config.dart';
-import 'firebase_auth_dialog.dart';
-import '../core/org_sync.dart';
 import '../core/i18n.dart';
 import '../core/store.dart';
 import '../core/update.dart';
@@ -78,7 +75,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
       ..backendUrl = BackendService.cleanBaseUrl(backendUrl.text);
     s.brand
       ..company = company.text.trim()
-      ..phone = phone.text.trim()
+      ..phone = s.isEmployee ? '+91 ${s.loginMobile}' : phone.text.trim()
       ..note = note.text.trim();
     s.savePrefs();
     s.saveBrand();
@@ -212,184 +209,43 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
           ]),
         ),
         _toggleCard(Icons.battery_full_outlined, C.green, t('battery_sim'), t('battery_sub'), d.battery, (v) => setState(() => d.battery = v)),
-        SectionCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              Icon(Icons.wifi_tethering, color: C.sky, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t('hourly_sync'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                  const SizedBox(height: 2),
-                  Text(t('sync_sub'), style: TextStyle(color: C.mute, fontSize: 12.5)),
-                ]),
-              ),
-              Switch(value: d.autoSync, onChanged: (v) => setState(() => d.autoSync = v)),
-            ]),
-            Divider(color: C.line, height: 22),
-            Row(children: [
-              Icon(Icons.schedule, size: 17, color: C.mute),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  s.lastSync == null
-                      ? '--:--'
-                      : '${t('updated')}: ${s.lastSync!.hour.toString().padLeft(2, '0')}:${s.lastSync!.minute.toString().padLeft(2, '0')}',
-                  style: TextStyle(color: C.mute, fontSize: 13, fontFamilyFallback: kMono),
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: s.syncing
-                    ? null
-                    : () async {
-                        await s.sync();
-                        if (mounted) setState(() {});
-                      },
-                icon: const Icon(Icons.sync, size: 18),
-                label: Text(t('sync_now'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
-              ),
-            ]),
-          ]),
-        ),
-        SectionCard(
-          icon: Icons.cloud_outlined,
-          iconColor: C.sky,
-          title: 'Standalone Backend Server',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(
-              'Connect your standalone Solar Planner Pro Server (Render, Cloud Run, or local Windows http://localhost:3001) for automatic organization-wide sync, HT/LT DISCOM bills, inverter portals, AI roof survey, and offline photo backup. Leave blank to auto-use the built-in organization server & Firebase.',
-              style: TextStyle(color: C.mute, fontSize: 12.5),
-            ),
-            if (BackendService.kDefaultBackendUrl.isNotEmpty) ...[
-              const SizedBox(height: 6),
+        if (!s.isEmployee && s.isAdmin) ...[
+          SectionCard(
+            icon: Icons.cloud_outlined,
+            iconColor: C.sky,
+            title: 'Standalone Backend Server',
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(
-                'Compiled default: ${BackendService.kDefaultBackendUrl}',
-                style: TextStyle(color: C.green, fontSize: 11.5, fontWeight: FontWeight.w700),
+                'Connect your standalone Solar Planner Pro Server for automatic background sync. Offline records & photos cache locally and auto-upload once online.',
+                style: TextStyle(color: C.mute, fontSize: 12.5),
               ),
-            ],
-            const SizedBox(height: 8),
-            TextField(
-              controller: backendUrl,
-              keyboardType: TextInputType.url,
-              decoration: plainField().copyWith(hintText: 'Auto (http://localhost:3001 on Windows or built-in org URL)'),
-            ),
-            const SizedBox(height: 8),
-            Row(children: [
-              OutlinedButton.icon(
-                onPressed: testingBackend ? null : _testBackend,
-                icon: const Icon(Icons.health_and_safety_outlined, size: 17),
-                label: Text(testingBackend ? 'Testing...' : 'Test Connection'),
+              const SizedBox(height: 8),
+              TextField(
+                controller: backendUrl,
+                keyboardType: TextInputType.url,
+                decoration: plainField().copyWith(hintText: 'Auto (http://localhost:3001 on Windows or built-in org URL)'),
               ),
-              const SizedBox(width: 10),
-              if (backendStatus.isNotEmpty)
-                Expanded(
-                  child: Text(
-                    backendStatus,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: backendOk ? C.green : C.amber, fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-            ]),
-          ]),
-        ),
-        SectionCard(
-          icon: Icons.cloud_done_outlined,
-          iconColor: s.firebaseConnected ? C.green : C.sky,
-          title: 'Firebase & Auto Organization Sync',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(
-              'App: ${FirebaseAppConfig.appName} · Firebase: ${FirebaseAppConfig.projectId}',
-              style: TextStyle(color: C.mute, fontSize: 12, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              s.isFirebaseCloudVerified
-                  ? 'Cloud Account: ${s.firebaseUserLabel} (Verified · Direct Firestore Sync)'
-                  : (s.isFirebaseSignedIn
-                      ? 'Cloud Account: ${s.firebaseUserLabel} (Email Verification Pending)'
-                      : 'Cloud Account: Not connected (tap below for direct Firestore sync)'),
-              style: TextStyle(
-                color: s.isFirebaseCloudVerified ? C.green : C.amber,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Status: ${s.orgSyncStatus}',
-              style: TextStyle(color: s.firebaseConnected ? C.green : C.text, fontSize: 12.5, fontWeight: FontWeight.w700),
-            ),
-            if (s.firebaseCloudSynced) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Firestore Sync: ${s.firebasePushedCount} uploaded · ${s.firebasePulledCount} pulled',
-                style: TextStyle(color: C.green, fontSize: 11.5, fontWeight: FontWeight.w700),
-              ),
-            ],
-            const SizedBox(height: 4),
-            Text(
-              'Offline Image Cache: ${s.cachedImagesCount} stored (${s.pendingImagesCount} queued for upload)',
-              style: TextStyle(color: C.mute, fontSize: 12),
-            ),
-            if (OrgSyncService.resolveEffectiveServerUrl(backendUrl.text).isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Active Server: ${OrgSyncService.resolveEffectiveServerUrl(backendUrl.text)}',
-                style: TextStyle(color: C.sky, fontSize: 11.5, fontWeight: FontWeight.w700),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (!s.isFirebaseCloudVerified)
-                  FilledButton.icon(
-                    onPressed: s.firebaseAuthBusy
-                        ? null
-                        : () async {
-                            await showFirebaseCloudSignInDialog(context, s);
-                            if (mounted) setState(() {});
-                          },
-                    icon: const Icon(Icons.login_rounded, size: 17),
-                    label: Text(s.isFirebaseSignedIn ? 'Verify Cloud Account' : 'Connect Google / Firebase'),
-                  ),
+              const SizedBox(height: 8),
+              Row(children: [
                 OutlinedButton.icon(
-                  onPressed: s.orgSyncing
-                      ? null
-                      : () async {
-                          await s.syncOrganizationData(force: true);
-                          if (mounted) setState(() {});
-                        },
-                  icon: const Icon(Icons.sync, size: 17),
-                  label: Text(s.orgSyncing ? 'Syncing...' : 'Sync Organization Data Now'),
+                  onPressed: testingBackend ? null : _testBackend,
+                  icon: const Icon(Icons.health_and_safety_outlined, size: 17),
+                  label: Text(testingBackend ? 'Testing...' : 'Test Connection'),
                 ),
-                if (s.isFirebaseSignedIn)
-                  TextButton.icon(
-                    onPressed: () async {
-                      await s.signOutFirebaseCloud();
-                      if (mounted) setState(() {});
-                    },
-                    icon: const Icon(Icons.logout, size: 16),
-                    label: const Text('Sign Out Cloud'),
+                const SizedBox(width: 10),
+                if (backendStatus.isNotEmpty)
+                  Expanded(
+                    child: Text(
+                      backendStatus,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: backendOk ? C.green : C.amber, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
                   ),
-              ],
-            ),
-          ]),
-        ),
-        SectionCard(
-          icon: Icons.receipt_long_outlined,
-          title: t('company'),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TextField(controller: company, decoration: plainField()),
-            FieldLabel(t('company_phone')),
-            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: plainField()),
-            const FieldLabel('Quote note'),
-            TextField(controller: note, maxLines: 2, decoration: plainField()),
-          ]),
-        ),
+              ]),
+            ]),
+          ),
+        ],
         SectionCard(
           icon: Icons.info_outline,
           title: t('about'),

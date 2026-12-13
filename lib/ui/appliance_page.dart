@@ -3,6 +3,7 @@ import '../core/appliance_data.dart';
 import '../core/calc.dart';
 import '../core/store.dart';
 import 'appliance_history.dart';
+import 'doc_preview_page.dart';
 import 'pdf_appliance.dart';
 import 'theme.dart';
 import 'widgets.dart' show plainField, validateNumText;
@@ -151,8 +152,11 @@ class _AppliancePageState extends State<AppliancePage> {
   Future<void> _shareProposal() async {
     _saveHistory();
     try {
-      final bytes = await buildApplianceProposal(an: an, items: items, brand: s.brand, label: s.applHistory.isNotEmpty ? s.applHistory.first.label : 'Proposal', tariff: s.unitPrice);
-      await shareApplianceProposal(bytes, s.applHistory.isNotEmpty ? s.applHistory.first.label : 'Proposal');
+      final lbl = s.applHistory.isNotEmpty ? s.applHistory.first.label : 'Proposal';
+      final bytes = await buildApplianceProposal(an: an, items: items, brand: s.brand, label: lbl, tariff: s.unitPrice);
+      if (!mounted) return;
+      final cleanName = 'Solar-Proposal-${lbl.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')}.pdf';
+      await openDocumentPreview(context, title: 'Solar Proposal - $lbl', subtitle: 'Appliance Load & BOM Proposal', pdfFilename: cleanName, pdfBytes: bytes);
     } catch (e) {
       if (mounted) toast(context, 'Could not create the PDF: $e');
     }
@@ -164,7 +168,9 @@ class _AppliancePageState extends State<AppliancePage> {
     final a2 = analyze(items: li, cfg: r.cfg, rates: s.rates, yieldPerKwp: s.locationYield, tariff: s.unitPrice);
     try {
       final bytes = await buildApplianceProposal(an: a2, items: li, brand: s.brand, label: r.label, tariff: s.unitPrice);
-      await shareApplianceProposal(bytes, r.label);
+      if (!mounted) return;
+      final cleanName = 'Solar-Proposal-${r.label.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')}.pdf';
+      await openDocumentPreview(context, title: 'Solar Proposal - ${r.label}', subtitle: 'Appliance Load & BOM Proposal', pdfFilename: cleanName, pdfBytes: bytes);
     } catch (e) {
       if (mounted) toast(context, 'Could not create the PDF: $e');
     }

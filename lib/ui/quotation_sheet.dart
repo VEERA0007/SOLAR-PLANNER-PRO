@@ -6,6 +6,7 @@ import '../core/emp_data.dart';
 import '../core/quotation.dart';
 import '../core/store.dart';
 import '../export/quotation_share.dart';
+import 'doc_preview_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -23,7 +24,11 @@ QuotationInput withPreparedBy(AppState s, QuotationInput q) {
   if (a != null && a.role == UserRole.employee) {
     if (q.preparedBy.isEmpty) q.preparedBy = a.name.isNotEmpty ? a.name : a.designation;
     if (q.preparedByRole.isEmpty && a.name.isNotEmpty) q.preparedByRole = a.designation;
-    if (q.preparedByMobile.isEmpty) q.preparedByMobile = a.mobile;
+    if (q.preparedByMobile.isEmpty) {
+      q.preparedByMobile = a.mobile.isNotEmpty ? a.mobile : s.loginMobile;
+    }
+  } else if (q.preparedByMobile.isEmpty && s.loginMobile.isNotEmpty) {
+    q.preparedByMobile = s.loginMobile;
   }
   return q;
 }
@@ -111,7 +116,8 @@ class _QuotationSheetState extends State<_QuotationSheet> {
       msgErr = false;
     });
     try {
-      final saved = word ? await downloadQuotationDocx(quote) : await downloadQuotationPdf(quote);
+      final pdfBytes = await quotationPdfBytes(quote);
+      final docxBytes = await quotationDocxBytes(quote);
       s.emp.addQuote(QuoteRec(
         id: q.quoteNumber,
         number: q.quoteNumber,
@@ -128,8 +134,18 @@ class _QuotationSheetState extends State<_QuotationSheet> {
       setState(() {
         busy = false;
         msgErr = false;
-        msg = saved.isEmpty ? 'Ready. ${word ? 'Word' : 'PDF'} file created.' : 'Saved in the app (Quotations folder). Choose where to keep or send it.';
+        msg = 'Preview opened. Tap Save / Share inside preview to export.';
       });
+      await openDocumentPreview(
+        context,
+        title: quote.title,
+        subtitle: '${q.quoteNumber}  |  7-Page Gensolar Quotation',
+        pdfFilename: '${quote.fileBase}.pdf',
+        pdfBytes: pdfBytes,
+        docxBytes: docxBytes,
+        docxFilename: '${quote.fileBase}.docx',
+        preferWord: word,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -226,7 +242,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             ),
           ]),
           const SizedBox(height: 8),
-          Text('10-page proposal on the Gensolar letterhead. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
+          Text('7-page Gensolar Quotation with in-app preview. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
               ],
             ),
           ),

@@ -216,8 +216,8 @@ const List<Account> kAccounts = [
     role: UserRole.employee,
     mobile: '9533334645',
     otp: '012027',
-    name: 'Solar Manager',
-    designation: 'Solar Manager',
+    name: 'Sales Manager',
+    designation: 'Sales Manager',
     email: 'testing@gmail.com',
     department: 'Solar EPC & O&M',
     canSetOffice: true,
@@ -247,13 +247,11 @@ List<Account> get allRegisteredAccounts {
 /// Designations from the top of the company down. The row whose title equals the signed-in
 /// employee's designation is highlighted as "You".
 const List<String> kHierarchy = [
-  'Managing Director',
-  'Director - Operations',
-  'General Manager - Solar EPC & O&M',
-  'Regional Manager',
-  'Solar Manager',
-  'Senior Engineer / Executive',
-  'Site Engineer / O&M Technician',
+  'MD',
+  'CEO',
+  'Vice President',
+  'Sales Manager',
+  'BDE',
 ];
 
 /// Office centre used for "Office Check In" (50 m radius). Leave null until the real

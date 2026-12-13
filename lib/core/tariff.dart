@@ -105,7 +105,19 @@ class StateTariff {
       this.order, this.effective, this.discoms, this.categories);
 
   String name(String lang) => names[lang] ?? names['en'] ?? id;
-  CategoryTariff cat(String c) => categories[c] ?? categories['domestic']!;
+  CategoryTariff cat(String c) {
+    final k = c.toLowerCase().trim();
+    if (k == 'residential' || k == 'domestic') return categories['domestic']!;
+    if (k == 'commercial') return categories['commercial'] ?? categories['domestic']!;
+    if (k == 'industrial') return categories['industrial'] ?? categories['commercial'] ?? categories['domestic']!;
+    if (k == 'agricultural' || k == 'agriculture') {
+      return categories['agricultural'] ??
+          const CategoryTariff('Agricultural (Subsidized LT-V)', [
+            Schedule(null, [Slab(null, 2.0)]),
+          ]);
+    }
+    return categories[k] ?? categories['domestic']!;
+  }
 }
 
 class TariffBook {
@@ -189,4 +201,55 @@ class TariffBook {
     } catch (_) {}
     return book;
   }
+}
+
+class SubsidyCategoryResult {
+  final String categoryKey;
+  final String displayCategory;
+  final bool subsidyEligible;
+  final String reason;
+  const SubsidyCategoryResult({required this.categoryKey, required this.displayCategory, required this.subsidyEligible, required this.reason});
+}
+
+SubsidyCategoryResult evaluateSubsidyForCategory(String rawCategory, {bool isHt = false}) {
+  final raw = rawCategory.trim();
+  final c = raw.toUpperCase();
+  if (isHt || c.contains('HT') || c.contains('HIGH TENSION')) {
+    return SubsidyCategoryResult(
+      categoryKey: c.contains('IND') ? 'industrial' : 'commercial',
+      displayCategory: raw.isNotEmpty ? raw : 'HT Industrial / Commercial',
+      subsidyEligible: false,
+      reason: 'HT connections are not eligible for PM Surya Ghar subsidy (₹0).',
+    );
+  }
+  if (c.contains('AGRI') || c.contains('FARM') || c.contains('LT-V') || c.contains('CAT-V') || c.contains('CAT V')) {
+    return SubsidyCategoryResult(
+      categoryKey: 'agricultural',
+      displayCategory: raw.isNotEmpty ? raw : 'Agricultural',
+      subsidyEligible: false,
+      reason: 'Agricultural connections are excluded from PM Surya Ghar rooftop subsidy (₹0).',
+    );
+  }
+  if (c.contains('IND') || c.contains('FACTORY') || c.contains('LT-III') || c.contains('CAT-III') || c.contains('CAT III')) {
+    return SubsidyCategoryResult(
+      categoryKey: 'industrial',
+      displayCategory: raw.isNotEmpty ? raw : 'Industrial',
+      subsidyEligible: false,
+      reason: 'Industrial connections are not eligible for PM Surya Ghar subsidy (₹0).',
+    );
+  }
+  if (c.contains('COMM') || c.contains('NON-DOM') || c.contains('NON DOM') || c.contains('SHOP') || c.contains('LT-II') || c.contains('CAT-II') || c.contains('CAT II') || c.contains('CAT-2') || c.contains('CAT 2')) {
+    return SubsidyCategoryResult(
+      categoryKey: 'commercial',
+      displayCategory: raw.isNotEmpty ? raw : 'Commercial',
+      subsidyEligible: false,
+      reason: 'Commercial / Non-Domestic connections are not eligible for PM Surya Ghar subsidy (₹0).',
+    );
+  }
+  return SubsidyCategoryResult(
+    categoryKey: 'residential',
+    displayCategory: raw.isNotEmpty ? raw : 'Domestic / Residential',
+    subsidyEligible: true,
+    reason: 'Residential / Domestic LT connection — Eligible for PM Surya Ghar subsidy (up to ₹78,000 with DCR modules).',
+  );
 }

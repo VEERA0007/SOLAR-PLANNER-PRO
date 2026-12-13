@@ -41,3 +41,6 @@ flutter:
     - assets/scene/night.jpg
     - assets/images/gensolar-lh-header.png
     - assets/images/gensolar-lh-footer.png
+    - assets/images/gensolar-cover-bg.jpg
+    - assets/images/gensolar-steps.jpg
+    - assets/images/gensolar-payment-terms.jpg

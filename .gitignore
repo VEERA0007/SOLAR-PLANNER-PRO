@@ -22,17 +22,6 @@ screenshots/
 screenshots/
 quote_samples/
 quote_render/
-
-# Private environment files
+server/node_modules/
+server/local_data/
 .env
-.env.*
-!.env.example
-
-# Node dependencies
-node_modules/
-**/node_modules/
-
-# Local application data and backups
-SolarPlantProBackups/
-SolarPlantProData/
-

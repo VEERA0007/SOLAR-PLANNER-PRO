@@ -248,10 +248,9 @@ class Quotation {
     ];
 
     final stages = <PayStage>[
-      PayStage('Stage 1', 'Booking advance along with purchase order and portal registration', 20, gross * .20),
-      PayStage('Stage 2', 'Before dispatch of solar modules, inverter and GI structure', 60, gross * .60),
-      PayStage('Stage 3', 'On mechanical and electrical installation completion at site', 15, gross * .15),
-      PayStage('Stage 4', 'After bi-directional net-meter synchronization and handover', 5, gross * .05),
+      PayStage('Stage 1 (10% Advance)', 'Booking advance along with purchase order and PM Surya Ghar portal registration', 10, gross * .10),
+      PayStage('Stage 2 (85% Delivery)', 'Against dispatch / delivery of solar modules, inverter and mounting structure', 85, gross * .85),
+      PayStage('Stage 3 (05% Handover)', 'Upon installation, bi-directional net-meter synchronization and handover', 5, gross * .05),
     ];
 
     return Quotation._(
@@ -295,7 +294,7 @@ List<QuoteBomItem> buildQuoteBom(double kw, int panels, int panelWp, String stan
   final k = kwText(kw);
   return [
     QuoteBomItem(1, 'Solar PV Modules (${standard.toUpperCase()})', '${panelWp}Wp Mono PERC / N-Type TOPCon Bifacial Half-Cut, ALMM listed', 'Premier / Waaree', '$panels Nos'),
-    QuoteBomItem(2, 'Grid-Tie Solar Inverter', '$k kW $phase, Dual MPPT, IP65, Wi-Fi remote monitoring', 'Polycab / Solis / Growatt', '1 No'),
+    QuoteBomItem(2, 'Grid-Tie Solar Inverter', '$k kW $phase, Dual MPPT, IP65, Wi-Fi remote monitoring', 'Polycab / Solis', '1 No'),
     const QuoteBomItem(3, 'Module Mounting Structure (MMS)', 'Hot-dip galvanized GI elevated structure, 6x8 south-facing, wind tested', 'Gen Solar / Apollo GI', '1 Set'),
     const QuoteBomItem(4, 'AC Distribution Box (ACDB)', 'IP65 polycarbonate enclosure with MCB, Type-II SPD and isolator', 'L&T / Schneider / Havells', '1 No'),
     const QuoteBomItem(5, 'DC Distribution Box (DCDB)', 'IP65 box with 1000V DC fuse, Type-II DC SPD and isolator', 'Phoenix / Elmex / Sibass', '1 No'),

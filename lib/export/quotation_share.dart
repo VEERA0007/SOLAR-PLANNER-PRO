@@ -1,7 +1,6 @@
-import 'dart:io' show File, Directory;
-import 'dart:typed_data';
+import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
@@ -11,15 +10,35 @@ import 'quotation_pdf.dart';
 
 const _docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-Future<({Uint8List header, Uint8List footer})> loadLetterhead() async {
+Future<Uint8List?> _tryAsset(String path) async {
+  try {
+    return (await rootBundle.load(path)).buffer.asUint8List();
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Loads the bundled Gensolar letterhead and visual assets once per build.
+Future<({Uint8List header, Uint8List footer, Uint8List? coverBg, Uint8List? stepsImg, Uint8List? paymentTermsImg})>
+    loadLetterhead() async {
   final h = (await rootBundle.load('assets/images/gensolar-lh-header.png')).buffer.asUint8List();
   final f = (await rootBundle.load('assets/images/gensolar-lh-footer.png')).buffer.asUint8List();
-  return (header: h, footer: f);
+  final cover = await _tryAsset('assets/images/gensolar-cover-bg.jpg');
+  final steps = await _tryAsset('assets/images/gensolar-steps.jpg');
+  final pay = await _tryAsset('assets/images/gensolar-payment-terms.jpg');
+  return (header: h, footer: f, coverBg: cover, stepsImg: steps, paymentTermsImg: pay);
 }
 
 Future<Uint8List> quotationPdfBytes(Quotation q) async {
   final lh = await loadLetterhead();
-  return buildQuotationPdf(q, header: lh.header, footer: lh.footer);
+  return buildQuotationPdf(
+    q,
+    header: lh.header,
+    footer: lh.footer,
+    coverBg: lh.coverBg,
+    stepsImg: lh.stepsImg,
+    paymentTermsImg: lh.paymentTermsImg,
+  );
 }
 
 Future<Uint8List> quotationDocxBytes(Quotation q) async {
@@ -27,8 +46,8 @@ Future<Uint8List> quotationDocxBytes(Quotation q) async {
   return buildQuotationDocx(q, header: lh.header, footer: lh.footer);
 }
 
-/// Keeps a copy in the app's Quotations folder (phones only) and returns the path, or '' on the web.
-Future<String> _keep(String name, Uint8List bytes) async {
+/// Keeps a copy in the app's Quotations folder (phones/desktop) and returns the path, or '' on the web.
+Future<String> keepQuotationFile(String name, Uint8List bytes) async {
   if (kIsWeb) return '';
   try {
     final base = await getApplicationDocumentsDirectory();
@@ -42,21 +61,31 @@ Future<String> _keep(String name, Uint8List bytes) async {
   }
 }
 
+/// Saves and shares already-built PDF bytes.
+Future<String> shareSavedPdfBytes(Uint8List bytes, String filename) async {
+  final saved = await keepQuotationFile(filename, bytes);
+  await Printing.sharePdf(bytes: bytes, filename: filename);
+  return saved;
+}
+
+/// Saves and shares already-built Word (.docx) bytes.
+Future<String> shareSavedDocxBytes(Uint8List bytes, String filename, {String subject = 'Gensolar Quotation'}) async {
+  final saved = await keepQuotationFile(filename, bytes);
+  final file = saved.isNotEmpty
+      ? XFile(saved, mimeType: _docxMime, name: filename)
+      : XFile.fromData(bytes, mimeType: _docxMime, name: filename);
+  await Share.shareXFiles([file], subject: subject, text: subject);
+  return saved;
+}
+
 /// Builds the PDF, keeps a copy, and opens the share / save sheet. Returns the saved path.
 Future<String> downloadQuotationPdf(Quotation q) async {
   final bytes = await quotationPdfBytes(q);
-  final name = '${q.fileBase}.pdf';
-  final saved = await _keep(name, bytes);
-  await Printing.sharePdf(bytes: bytes, filename: name);
-  return saved;
+  return shareSavedPdfBytes(bytes, '${q.fileBase}.pdf');
 }
 
 /// Builds the Word file, keeps a copy, and opens the share / save sheet. Returns the saved path.
 Future<String> downloadQuotationDocx(Quotation q) async {
   final bytes = await quotationDocxBytes(q);
-  final name = '${q.fileBase}.docx';
-  final saved = await _keep(name, bytes);
-  final file = saved.isNotEmpty ? XFile(saved, mimeType: _docxMime, name: name) : XFile.fromData(bytes, mimeType: _docxMime, name: name);
-  await Share.shareXFiles([file], subject: '${q.title} - Gensolar quotation', text: 'Gensolar quotation ${q.i.quoteNumber}');
-  return saved;
+  return shareSavedDocxBytes(bytes, '${q.fileBase}.docx', subject: '${q.title} - Gensolar Quotation');
 }

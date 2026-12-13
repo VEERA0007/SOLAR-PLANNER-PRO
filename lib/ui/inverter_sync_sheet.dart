@@ -272,37 +272,6 @@ class _InverterSyncDialogState extends State<_InverterSyncDialog> {
     _say('Imported all $added connected plant${added == 1 ? '' : 's'}! Open the Inverter tab to monitor every plant live.');
   }
 
-  Widget _modeChip(String id, IconData icon, String title, String sub) {
-    final on = authMode == id;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() {
-          authMode = id;
-          statusMsg = '';
-        }),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-          decoration: BoxDecoration(
-            color: on ? C.orange : C.card2,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: on ? C.orange : C.line),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 20, color: on ? Colors.white : C.sky),
-            const SizedBox(height: 4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(title, maxLines: 1, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: on ? Colors.white : C.text)),
-            ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(sub, maxLines: 1, style: TextStyle(fontSize: 11, color: on ? Colors.white.withValues(alpha: .9) : C.mute)),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
 
   Widget _eye() => IconButton(
         onPressed: () => setState(() => obscure = !obscure),

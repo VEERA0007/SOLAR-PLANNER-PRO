@@ -55,9 +55,9 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
       tariff: t,
       yieldPerKwDay: s.locationYield,
       costPerKw: 62000 * 1.089,
-      category: category == 'Residential' ? 'residential' : 'commercial',
+      category: category == 'Residential' ? 'residential' : (category == 'Agricultural' ? 'agricultural' : 'commercial'),
       dcr: dcr,
-      subsidy: true,
+      subsidy: category == 'Residential' && dcr,
     );
     final first = calculate(e);
     // price per kW depends on the size, so work it out and calculate once more
@@ -124,9 +124,17 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
                     ),
                     const SizedBox(height: 12),
                     Row(children: [
-                      _toggle('Residential', category == 'Residential', () => setState(() => category = 'Residential')),
+                      _toggle('Residential', category == 'Residential', () {
+                        setState(() { category = 'Residential'; tariff.text = s.st.cat('domestic').marginal(300).toStringAsFixed(2); });
+                      }),
                       const SizedBox(width: 8),
-                      _toggle('Commercial', category == 'Commercial', () => setState(() => category = 'Commercial')),
+                      _toggle('Commercial', category == 'Commercial', () {
+                        setState(() { category = 'Commercial'; tariff.text = s.st.cat('commercial').marginal(300).toStringAsFixed(2); });
+                      }),
+                      const SizedBox(width: 8),
+                      _toggle('Agricultural', category == 'Agricultural', () {
+                        setState(() { category = 'Agricultural'; tariff.text = s.st.cat('agricultural').marginal(300).toStringAsFixed(2); });
+                      }),
                     ]),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,

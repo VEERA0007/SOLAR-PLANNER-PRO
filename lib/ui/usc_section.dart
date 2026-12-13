@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/calc.dart';
+import '../core/tariff.dart';
 import '../core/usc.dart';
 import 'theme.dart';
 
@@ -752,6 +753,27 @@ class _UscSectionState extends State<UscSection> {
         if (r.address.isNotEmpty) Text(r.address, style: TextStyle(color: C.mute, fontSize: 12.5)),
         const Divider(height: 22),
         _kv2('Category', b.category.isNotEmpty ? b.category : '—', 'Load/Phase', b.loadPhase.isNotEmpty ? b.loadPhase : '—'),
+        Builder(builder: (_) {
+          final subInfo = evaluateSubsidyForCategory(b.category, isHt: htMode || r.discom.code.toUpperCase().contains('HT'));
+          final col = subInfo.subsidyEligible ? C.green : C.amber;
+          return Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 8, bottom: 4),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: col.withValues(alpha: .1), borderRadius: BorderRadius.circular(12), border: Border.all(color: col.withValues(alpha: .4))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(subInfo.subsidyEligible ? Icons.verified_outlined : Icons.info_outline, size: 17, color: col),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(subInfo.subsidyEligible ? 'PM Surya Ghar Subsidy: ELIGIBLE' : 'PM Surya Ghar Subsidy: NOT ELIGIBLE (₹0)', style: TextStyle(color: col, fontWeight: FontWeight.w800, fontSize: 12)),
+                  const SizedBox(height: 2),
+                  Text(subInfo.reason, style: TextStyle(color: C.text, fontSize: 11.5, height: 1.3)),
+                ]),
+              ),
+            ]),
+          );
+        }),
         _kv2('Meter', b.meterReading.isNotEmpty ? b.meterReading : '—', 'Bill Date', b.billDate.isNotEmpty ? b.billDate : '—'),
         _kv2('Due Date', b.dueDate.isNotEmpty ? b.dueDate : '—', 'Last Paid', b.lastPaid.isNotEmpty ? b.lastPaid : '—'),
         _kv2('Disconn. Date', b.disconnDate.isNotEmpty ? b.disconnDate : '—', 'Total Payable', _money2(b.totalPayable)),

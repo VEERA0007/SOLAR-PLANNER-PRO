@@ -474,7 +474,7 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     expect(find.text('NA'), findsWidgets);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(TextField), findsWidgets);
     expect(find.text('Save Profile'), findsNothing);
     expect(find.textContaining('Switch'), findsNothing);
     await _shot(t, 'profile-customer-owner');
@@ -498,7 +498,7 @@ void main() {
     showProfileDialog(t.element(find.byType(Shell)), s);
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
-    expect(find.text('Solar Manager'), findsWidgets);
+    expect(find.text('Sales Manager'), findsWidgets);
     expect(find.text('testing@gmail.com'), findsWidgets);
     expect(find.text('+91 9533334645'), findsWidgets);
     expect(find.byIcon(Icons.photo_camera), findsOneWidget);
@@ -506,7 +506,7 @@ void main() {
     await _shot(t, 'profile-employee');
     await t.tap(find.text('Hierarchy'));
     await t.pumpAndSettle();
-    expect(find.text('Managing Director'), findsOneWidget);
+    expect(find.text('MD'), findsOneWidget);
     expect(find.text('You'), findsOneWidget);
     await _shot(t, 'profile-employee-hierarchy');
     await t.pumpWidget(const SizedBox());
@@ -599,7 +599,7 @@ void main() {
     expect(verifyLogin('9533334645', '121026'), isNull);
     expect(verifyLogin('9000000000', '121026'), isNull);
     final e = accountFor('9533334645')!;
-    expect(e.designation, 'Solar Manager');
+    expect(e.designation, 'Sales Manager');
     expect(e.email, 'testing@gmail.com');
   });
 

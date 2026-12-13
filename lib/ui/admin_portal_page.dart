@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:share_plus/share_plus.dart';
 import '../core/accounts.dart';
+import '../core/attendance_logic.dart';
+import '../core/emp_data.dart';
 import '../core/backend_service.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
+import 'photo.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -289,6 +293,12 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     );
   }
 
+  void _openAttendanceOfficeAdmin() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => _AdminAttendanceOfficePage(state: s)),
+    );
+  }
+
   void _openStorageDiagnostics() {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -323,7 +333,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     final branchCtrl = TextEditingController(text: existing?.branch ?? '');
     String designation = (existing?.designation.isNotEmpty ?? false)
         ? existing!.designation
-        : 'Site Engineer / O&M Technician';
+        : 'BDE';
     bool canSetOffice = existing?.canSetOffice ?? false;
     bool active = existing?.active ?? true;
     final selectedModules = Set<String>.from(
@@ -598,6 +608,11 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
               Text('Admin Portal', style: TextStyle(fontWeight: FontWeight.w800)),
             ]),
             actions: [
+              IconButton(
+                tooltip: 'Office Location & Attendance Approvals',
+                onPressed: _openAttendanceOfficeAdmin,
+                icon: Icon(Icons.event_available_outlined, color: C.orange),
+              ),
               IconButton(
                 tooltip: 'Storage & Sync Diagnostics',
                 onPressed: _openStorageDiagnostics,
@@ -1011,6 +1026,229 @@ class _StorageSyncDiagnosticsPageState extends State<_StorageSyncDiagnosticsPage
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AdminAttendanceOfficePage extends StatefulWidget {
+  final AppState state;
+  const _AdminAttendanceOfficePage({required this.state});
+  @override
+  State<_AdminAttendanceOfficePage> createState() => _AdminAttendanceOfficePageState();
+}
+
+class _AdminAttendanceOfficePageState extends State<_AdminAttendanceOfficePage> with SingleTickerProviderStateMixin {
+  late final TabController tc = TabController(length: 3, vsync: this);
+  late final TextEditingController nameCtrl = TextEditingController(text: widget.state.emp.officeName);
+  late final TextEditingController latCtrl = TextEditingController(text: (widget.state.emp.officeLat ?? kDefaultOfficeLat).toStringAsFixed(6));
+  late final TextEditingController lngCtrl = TextEditingController(text: (widget.state.emp.officeLng ?? kDefaultOfficeLng).toStringAsFixed(6));
+  late DateTime selectedDay = DateTime.now();
+  String overrideStatus = 'present';
+  final TextEditingController noteCtrl = TextEditingController();
+  bool locating = false;
+
+  AppState get s => widget.state;
+  EmpData get emp => s.emp;
+
+  @override
+  void dispose() {
+    tc.dispose();
+    nameCtrl.dispose();
+    latCtrl.dispose();
+    lngCtrl.dispose();
+    noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _useCurrentGps() async {
+    setState(() => locating = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) { if (mounted) toast(context, 'Enable GPS first.'); return; }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) { if (mounted) toast(context, 'Location permission denied.'); return; }
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high)).timeout(const Duration(seconds: 20));
+      if (!mounted) return;
+      setState(() {
+        latCtrl.text = pos.latitude.toStringAsFixed(6);
+        lngCtrl.text = pos.longitude.toStringAsFixed(6);
+      });
+    } catch (_) {
+      if (mounted) toast(context, 'Could not read GPS location.');
+    } finally {
+      if (mounted) setState(() => locating = false);
+    }
+  }
+
+  void _saveOffice() {
+    final lat = double.tryParse(latCtrl.text.trim());
+    final lng = double.tryParse(lngCtrl.text.trim());
+    if (lat == null || lng == null || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      toast(context, 'Enter valid Latitude (-90..90) and Longitude (-180..180).');
+      return;
+    }
+    emp.setOffice(lat, lng, name: nameCtrl.text.trim().isEmpty ? 'Regional Office' : nameCtrl.text.trim());
+    toast(context, 'Background office location updated.');
+  }
+
+  Future<void> _pickDay() async {
+    final d = await showDatePicker(context: context, initialDate: selectedDay, firstDate: DateTime.now().subtract(const Duration(days: 365)), lastDate: DateTime.now().add(const Duration(days: 30)));
+    if (d != null) setState(() => selectedDay = d);
+  }
+
+  void _applyOverride() {
+    final dk = dayKey(selectedDay);
+    emp.setAttendanceOverride(AttendanceOverride(day: dk, status: overrideStatus, note: noteCtrl.text.trim(), updatedBy: s.account?.name ?? 'Admin', updatedMs: DateTime.now().millisecondsSinceEpoch));
+    noteCtrl.clear();
+    toast(context, 'Attendance for $dk updated.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: C.bg,
+      appBar: AppBar(backgroundColor: C.card, surfaceTintColor: Colors.transparent, title: const Text('Office & Attendance Admin', style: TextStyle(fontWeight: FontWeight.w800))),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListenableBuilder(
+              listenable: emp,
+              builder: (context, _) => Column(children: [
+                Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: PillTabs(controller: tc, labels: const ['Office & Regularize', 'Leaves', 'Tour Bills'])),
+                Expanded(
+                  child: TabBarView(controller: tc, children: [
+                    ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 28), children: [
+                      SectionCard(
+                        icon: Icons.location_on_outlined,
+                        iconColor: C.orange,
+                        title: 'Background Office Location (Admin Only)',
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Text('Stored silently in background for 50 m office geofencing. Hidden from employees.', style: TextStyle(color: C.mute, fontSize: 12)),
+                          const SizedBox(height: 10),
+                          TextField(controller: nameCtrl, decoration: plainField().copyWith(labelText: 'Office Name')),
+                          const SizedBox(height: 10),
+                          Row(children: [
+                            Expanded(child: TextField(controller: latCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: plainField().copyWith(labelText: 'Latitude'))),
+                            const SizedBox(width: 10),
+                            Expanded(child: TextField(controller: lngCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true), decoration: plainField().copyWith(labelText: 'Longitude'))),
+                          ]),
+                          const SizedBox(height: 10),
+                          Wrap(spacing: 8, runSpacing: 8, children: [
+                            OutlinedButton.icon(onPressed: locating ? null : _useCurrentGps, icon: locating ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.my_location, size: 17), label: Text(locating ? 'Reading GPS...' : 'Pin Current GPS')),
+                            FilledButton.icon(onPressed: _saveOffice, icon: const Icon(Icons.save_outlined, size: 18), label: const Text('Save Office Location', style: TextStyle(fontWeight: FontWeight.w800)), style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white)),
+                          ]),
+                        ]),
+                      ),
+                      SectionCard(
+                        icon: Icons.fact_check_outlined,
+                        iconColor: C.green,
+                        title: 'Approve Missed Punch-In / Punch-Out',
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Text('Convert any missed punch-in / punch-out date into Present, Half day, Leave, Loss of pay, or Absent.', style: TextStyle(color: C.mute, fontSize: 12)),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(onPressed: _pickDay, icon: const Icon(Icons.calendar_today_outlined, size: 17), label: Text('Date: ${dateText(selectedDay)} (${dayKey(selectedDay)})')),
+                          const SizedBox(height: 10),
+                          DropdownButtonFormField<String>(
+                            initialValue: overrideStatus,
+                            isExpanded: true,
+                            decoration: plainField().copyWith(labelText: 'Approve / Convert Date As'),
+                            items: const [
+                              DropdownMenuItem(value: 'present', child: Text('Present (Full Day)')),
+                              DropdownMenuItem(value: 'half_day', child: Text('Half day')),
+                              DropdownMenuItem(value: 'casual', child: Text('Casual leave')),
+                              DropdownMenuItem(value: 'sick', child: Text('Sick leave')),
+                              DropdownMenuItem(value: 'earned', child: Text('Earned leave')),
+                              DropdownMenuItem(value: 'loss_of_pay', child: Text('Loss of pay')),
+                              DropdownMenuItem(value: 'absent', child: Text('Absent')),
+                            ],
+                            onChanged: (v) => setState(() => overrideStatus = v ?? overrideStatus),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(controller: noteCtrl, decoration: plainField().copyWith(labelText: 'Approval Note (optional)')),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(onPressed: _applyOverride, icon: const Icon(Icons.check_circle_outline, size: 18), label: const Text('Save Attendance Approval', style: TextStyle(fontWeight: FontWeight.w800)), style: FilledButton.styleFrom(backgroundColor: C.green, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(46))),
+                          if (emp.overrides.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            for (final ov in emp.overrides.values)
+                              ListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text('${ov.day} → ${calendarStatusLabel(statusFromKey(ov.status))}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                                subtitle: ov.note.isNotEmpty ? Text(ov.note, style: TextStyle(color: C.mute, fontSize: 12)) : null,
+                                trailing: IconButton(icon: Icon(Icons.delete_outline, color: C.red, size: 18), onPressed: () => emp.removeAttendanceOverride(ov.day)),
+                              ),
+                          ],
+                        ]),
+                      ),
+                    ]),
+                    ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 28), children: [
+                      if (emp.leaves.isEmpty) Panel(child: Text('No leave requests yet.', style: TextStyle(color: C.mute))),
+                      for (final l in emp.leaves)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Panel(
+                            radius: 18,
+                            padding: const EdgeInsets.all(12),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Row(children: [
+                                Expanded(child: Text('${l.type} (${l.days}d)', style: const TextStyle(fontWeight: FontWeight.w800))),
+                                Tag(l.status, l.status == 'Approved' ? C.green : (l.status == 'Rejected' ? C.red : C.amber)),
+                              ]),
+                              const SizedBox(height: 4),
+                              Text('${l.from} to ${l.to} · ${l.reason}', style: TextStyle(color: C.mute, fontSize: 12.5)),
+                              const SizedBox(height: 8),
+                              Row(children: [
+                                FilledButton(onPressed: () => emp.updateLeaveStatus(l.id, 'Approved'), style: FilledButton.styleFrom(backgroundColor: C.green, foregroundColor: Colors.white), child: const Text('Approve')),
+                                const SizedBox(width: 8),
+                                OutlinedButton(onPressed: () => emp.updateLeaveStatus(l.id, 'Rejected'), style: OutlinedButton.styleFrom(foregroundColor: C.red), child: const Text('Reject')),
+                              ]),
+                            ]),
+                          ),
+                        ),
+                    ]),
+                    ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 28), children: [
+                      if (emp.tours.isEmpty) Panel(child: Text('No tour bills submitted yet.', style: TextStyle(color: C.mute))),
+                      for (final t in emp.tours)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Panel(
+                            radius: 18,
+                            padding: const EdgeInsets.all(12),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Row(children: [
+                                if (photoImage(t.proofPhoto) != null) ...[
+                                  GestureDetector(
+                                    onTap: () => showDialog<void>(context: context, builder: (_) => Dialog(child: ClipRRect(borderRadius: BorderRadius.circular(16), child: Image(image: photoImage(t.proofPhoto)!, fit: BoxFit.contain)))),
+                                    child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image(image: photoImage(t.proofPhoto)!, width: 52, height: 52, fit: BoxFit.cover)),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
+                                Expanded(
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    Text(t.site, style: const TextStyle(fontWeight: FontWeight.w800)),
+                                    Text('${t.date} · ${t.km.toStringAsFixed(0)} km × Rs. ${t.ratePerKm.round()}/km = Rs. ${t.amount.round()}', style: TextStyle(color: C.mute, fontSize: 12)),
+                                  ]),
+                                ),
+                                Tag(t.status, t.status == 'Approved' ? C.green : (t.status == 'Rejected' ? C.red : C.amber)),
+                              ]),
+                              const SizedBox(height: 8),
+                              Row(children: [
+                                FilledButton(onPressed: () => emp.updateTourStatus(t.id, 'Approved'), style: FilledButton.styleFrom(backgroundColor: C.green, foregroundColor: Colors.white), child: const Text('Approve')),
+                                const SizedBox(width: 8),
+                                OutlinedButton(onPressed: () => emp.updateTourStatus(t.id, 'Rejected'), style: OutlinedButton.styleFrom(foregroundColor: C.red), child: const Text('Reject')),
+                              ]),
+                            ]),
+                          ),
+                        ),
+                    ]),
+                  ]),
+                ),
+              ]),
             ),
           ),
         ),
