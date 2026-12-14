@@ -257,7 +257,6 @@ Future<Uint8List> buildQuotationPdf(
       pageFormat: PdfPageFormat.a4,
       margin: pw.EdgeInsets.zero,
       build: (_) {
-        const w = 595.28;
         const h = 841.89;
         final coverRows = <List<String>>[
           ['PROJECT NAME', projectName],
@@ -279,9 +278,9 @@ Future<Uint8List> buildQuotationPdf(
               pw.Positioned(
                 left: 294,
                 top: 364,
-                width: 286,
-                height: 132,
                 child: pw.Container(
+                  width: 286,
+                  height: 132,
                   color: _coverBgMask,
                   alignment: pw.Alignment.center,
                   child: t('PROPOSAL', size: 36, weight: pw.FontWeight.bold, color: _green),
@@ -292,8 +291,9 @@ Future<Uint8List> buildQuotationPdf(
             pw.Positioned(
               left: 28,
               top: 564,
-              width: 396,
-              child: pw.Column(
+              child: pw.SizedBox(
+                width: 396,
+                child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   for (var idx = 0; idx < coverRows.length; idx++)
@@ -337,6 +337,7 @@ Future<Uint8List> buildQuotationPdf(
                     ),
                 ],
               ),
+              ),
             ),
 
             // Bottom-right DATE inside the existing dark green bottom strip
@@ -349,8 +350,8 @@ Future<Uint8List> buildQuotationPdf(
             if (coverMemory == null && !isQuick)
               pw.Positioned(
                 left: 0,
+                right: 0,
                 top: h * 0.42,
-                width: w,
                 child: pw.Center(child: t('DPR', size: 36, weight: pw.FontWeight.bold, color: _green)),
               ),
           ],
