@@ -49,6 +49,7 @@ class QuotationInput {
   List<double>? monthlyUsage; // optional units for Jan..Dec
   String preparedBy, preparedByRole, preparedByMobile;
   bool quickProposal;
+  String siteBeforeB64, siteAfterB64;
 
   QuotationInput({
     this.quoteNumber = '',
@@ -79,6 +80,8 @@ class QuotationInput {
     this.preparedByRole = '',
     this.preparedByMobile = '',
     this.quickProposal = false,
+    this.siteBeforeB64 = '',
+    this.siteAfterB64 = '',
   });
 
   double get capacityKwp => panelCount * panelWp / 1000.0;
@@ -90,7 +93,7 @@ class QuotationInput {
         'panelCount': panelCount, 'ratePerKw': ratePerKw, 'gstPercent': gstPercent, 'subsidy': subsidy,
         'monthlyUnits': monthlyUnits, 'tariff': tariff, 'yieldPerKwDay': yieldPerKwDay, 'degradationPct': degradationPct,
         'escalationPct': escalationPct, 'omPct': omPct, 'monthlyYield': monthlyYield, 'monthlyUsage': monthlyUsage,
-        'preparedBy': preparedBy, 'preparedByRole': preparedByRole, 'preparedByMobile': preparedByMobile, 'quickProposal': quickProposal,
+        'preparedBy': preparedBy, 'preparedByRole': preparedByRole, 'preparedByMobile': preparedByMobile, 'quickProposal': quickProposal, 'siteBeforeB64': siteBeforeB64, 'siteAfterB64': siteAfterB64,
       };
 
   factory QuotationInput.fromJson(Map<String, dynamic> j) {
@@ -132,6 +135,8 @@ class QuotationInput {
       preparedByRole: t('preparedByRole', ''),
       preparedByMobile: t('preparedByMobile', ''),
       quickProposal: (j['quickProposal'] as bool?) ?? false,
+      siteBeforeB64: t('siteBeforeB64', ''),
+      siteAfterB64: t('siteAfterB64', ''),
     );
   }
 
@@ -328,6 +333,8 @@ QuotationInput quotationFromEstimate({
   String preparedByRole = '',
   String preparedByMobile = '',
   bool quickProposal = false,
+  String siteBeforeB64 = '',
+  String siteAfterB64 = '',
 }) {
   final now = DateTime.now();
   final std = e.dcr ? 'DCR' : 'Non-DCR';
@@ -362,5 +369,7 @@ QuotationInput quotationFromEstimate({
     preparedByRole: preparedByRole,
     preparedByMobile: preparedByMobile,
     quickProposal: quickProposal,
+    siteBeforeB64: siteBeforeB64,
+    siteAfterB64: siteAfterB64,
   );
 }

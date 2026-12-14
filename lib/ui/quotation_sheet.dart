@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/services.dart';
 import '../core/accounts.dart';
 import '../core/calc.dart';
@@ -62,7 +65,13 @@ class _QuotationSheetState extends State<_QuotationSheet> {
     mobile = TextEditingController(text: q.customerMobile);
     place = TextEditingController(text: q.sitePlace);
     title = TextEditingController(text: q.plantTitle);
-    if (q.plantTitle.isEmpty) title.text = defaultPlantTitle(Quotation.build(q).capacityKwp, q.moduleStandard, q.systemType);
+    if (!q.quickProposal && q.siteAfterB64.isEmpty && s.lastRoofMapB64.isNotEmpty) {
+      q.siteAfterB64 = s.lastRoofMapB64;
+    }
+    if (q.plantTitle.isEmpty) {
+      final cn = q.customerName.trim();
+      title.text = cn.isNotEmpty ? '${cn.toUpperCase()} SOLAR POWER PLANT' : 'ROOFTOP SOLAR POWER PLANT';
+    }
   }
 
   @override
@@ -139,7 +148,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
       await openDocumentPreview(
         context,
         title: quote.title,
-        subtitle: '${q.quoteNumber}  |  7-Page Gensolar Quotation',
+        subtitle: q.quickProposal ? '${q.quoteNumber}  |  5-Page Gensolar Proposal' : '${q.quoteNumber}  |  7-Page Gensolar DPR',
         pdfFilename: '${quote.fileBase}.pdf',
         pdfBytes: pdfBytes,
         docxBytes: docxBytes,
@@ -154,6 +163,94 @@ class _QuotationSheetState extends State<_QuotationSheet> {
         msg = 'Could not create the file: $e';
       });
     }
+  }
+
+  Future<void> _pickSitePhoto(bool isBefore) async {
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1200, imageQuality: 82);
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        if (isBefore) {
+          q.siteBeforeB64 = base64Encode(bytes);
+        } else {
+          q.siteAfterB64 = base64Encode(bytes);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        msg = 'Could not load gallery photo: $e';
+        msgErr = true;
+      });
+    }
+  }
+
+  Widget _siteImageTile(String label, String b64, bool isBefore) {
+    final hasImg = b64.isNotEmpty;
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: C.card,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: C.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: C.mute)),
+            const SizedBox(height: 6),
+            Container(
+              height: 76,
+              decoration: BoxDecoration(
+                color: C.bg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: C.line),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: hasImg
+                  ? Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.memory(base64Decode(b64), fit: BoxFit.contain),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: InkWell(
+                            onTap: () => setState(() {
+                              if (isBefore) {
+                                q.siteBeforeB64 = '';
+                              } else {
+                                q.siteAfterB64 = '';
+                              }
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                              child: const Icon(Icons.close, size: 13, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Center(child: Text('Optional', style: TextStyle(fontSize: 11, color: C.mute))),
+            ),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: () => _pickSitePhoto(isBefore),
+              icon: const Icon(Icons.photo_library_outlined, size: 15),
+              label: Text(hasImg ? 'Change' : 'Gallery', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(34),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _row(String k, String v, {bool bold = false, Color? color}) => Padding(
@@ -197,12 +294,46 @@ class _QuotationSheetState extends State<_QuotationSheet> {
           TextField(controller: place, textCapitalization: TextCapitalization.words, decoration: plainField().copyWith(hintText: 'Area, city'), onChanged: (_) => setState(() {})),
           const FieldLabel('Plant title', icon: Icons.solar_power_outlined),
           TextField(controller: title, decoration: plainField(), onChanged: (_) => setState(() {})),
+          if (!q.quickProposal) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.photo_library_outlined, size: 16),
+                      const SizedBox(width: 6),
+                      const Expanded(
+                        child: Text('Plant / Site Images (Page 7)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                      ),
+                      if (s.lastRoofMapB64.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: () => setState(() => q.siteAfterB64 = s.lastRoofMapB64),
+                          icon: const Icon(Icons.map_outlined, size: 14),
+                          label: const Text('Use Roof Map', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    _siteImageTile('Before (Site / Roof)', q.siteBeforeB64, true),
+                    const SizedBox(width: 8),
+                    _siteImageTile('After (Plant / Map)', q.siteAfterB64, false),
+                  ]),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line)),
             child: Column(children: [
-              _row('System size', '${quote.capacityKwp.toStringAsFixed(2)} kWp (${q.panelCount} x ${q.panelWp} Wp)'),
+              _row('System size', '${math.max(1, quote.capacityKwp.round())} kW (${q.panelCount} x ${q.panelWp} Wp)'),
               _row('Gross cost (incl. GST)', inr(quote.grossCost)),
               _row('PM Surya Ghar subsidy', quote.subsidy > 0 ? '- ${inr(quote.subsidy)}' : 'Not applicable', color: quote.subsidy > 0 ? C.green : null),
               _row('Net payable', inr(quote.netPayable), bold: true, color: C.orange),
@@ -242,7 +373,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             ),
           ]),
           const SizedBox(height: 8),
-          Text(q.quickProposal ? '4-page Gensolar Proposal with in-app preview. PDF and Word carry the same numbers.' : '7-page Gensolar DPR with in-app preview. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
+          Text(q.quickProposal ? '5-page Gensolar Proposal with in-app preview. PDF and Word carry the same numbers.' : '7-page Gensolar DPR with in-app preview. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
               ],
             ),
           ),

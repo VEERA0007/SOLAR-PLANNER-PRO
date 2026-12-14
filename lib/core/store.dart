@@ -261,6 +261,7 @@ class AppState extends ChangeNotifier {
   InverterConfig inverterCfg = InverterConfig();
   InverterSnapshot? inverterSnap;
   List<UscHistoryItem> uscHistory = [];
+  String lastRoofMapB64 = '';
 
   // ----- sign-in, employee workspace and inverter fleet -----
   UserRole? role; // null = signed out

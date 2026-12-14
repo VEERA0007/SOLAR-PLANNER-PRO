@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -51,6 +53,7 @@ class RoofMapPage extends StatefulWidget {
 
 class _RoofMapPageState extends State<RoofMapPage> {
   final map = MapController();
+  final _mapBoundaryKey = GlobalKey();
   bool mapReady = false;
   StreamSubscription<Position>? _sub;
   LatLng? me;
@@ -649,7 +652,9 @@ class _RoofMapPageState extends State<RoofMapPage> {
       body: Column(children: [
         Expanded(
           child: Stack(children: [
-            FlutterMap(
+            RepaintBoundary(
+              key: _mapBoundaryKey,
+              child: FlutterMap(
               mapController: map,
               options: MapOptions(
                 initialCenter: LatLng(s.site.lat, s.site.lon),
@@ -724,7 +729,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
                   TextSourceAttribution('Buildings: © OpenStreetMap contributors'),
                 ]),
               ],
-            ),
+            )),
             Positioned(
               left: 10,
               right: 10,
@@ -975,7 +980,25 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 Expanded(
                   flex: 2,
                   child: FilledButton(
-                    onPressed: count == 0 ? null : () => Navigator.pop(context, RoofResult(area, count, kwp, tiltDeg: l.structure.tiltDeg, shadedPanels: rep?.shadedSomeHour ?? 0)),
+                    onPressed: count == 0
+                        ? null
+                        : () async {
+                            try {
+                              final ro = _mapBoundaryKey.currentContext?.findRenderObject();
+                              if (ro is RenderRepaintBoundary) {
+                                final img = await ro.toImage(pixelRatio: 1.5);
+                                final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+                                if (bd != null) {
+                                  widget.state.lastRoofMapB64 = base64Encode(bd.buffer.asUint8List());
+                                }
+                              }
+                            } catch (_) {}
+                            if (!context.mounted) return;
+                            Navigator.pop(
+                              context,
+                              RoofResult(area, count, kwp, tiltDeg: l.structure.tiltDeg, shadedPanels: rep?.shadedSomeHour ?? 0),
+                            );
+                          },
                     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46), backgroundColor: C.orange),
                     child: Text('Apply $count panels (${kwp.toStringAsFixed(2)} kW)', style: const TextStyle(fontWeight: FontWeight.w800)),
                   ),
