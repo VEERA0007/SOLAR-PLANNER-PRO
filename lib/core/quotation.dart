@@ -48,6 +48,7 @@ class QuotationInput {
   List<double>? monthlyYield; // optional kWh/kWp/day for Jan..Dec
   List<double>? monthlyUsage; // optional units for Jan..Dec
   String preparedBy, preparedByRole, preparedByMobile;
+  bool quickProposal;
 
   QuotationInput({
     this.quoteNumber = '',
@@ -77,6 +78,7 @@ class QuotationInput {
     this.preparedBy = '',
     this.preparedByRole = '',
     this.preparedByMobile = '',
+    this.quickProposal = false,
   });
 
   double get capacityKwp => panelCount * panelWp / 1000.0;
@@ -88,7 +90,7 @@ class QuotationInput {
         'panelCount': panelCount, 'ratePerKw': ratePerKw, 'gstPercent': gstPercent, 'subsidy': subsidy,
         'monthlyUnits': monthlyUnits, 'tariff': tariff, 'yieldPerKwDay': yieldPerKwDay, 'degradationPct': degradationPct,
         'escalationPct': escalationPct, 'omPct': omPct, 'monthlyYield': monthlyYield, 'monthlyUsage': monthlyUsage,
-        'preparedBy': preparedBy, 'preparedByRole': preparedByRole, 'preparedByMobile': preparedByMobile,
+        'preparedBy': preparedBy, 'preparedByRole': preparedByRole, 'preparedByMobile': preparedByMobile, 'quickProposal': quickProposal,
       };
 
   factory QuotationInput.fromJson(Map<String, dynamic> j) {
@@ -129,6 +131,7 @@ class QuotationInput {
       preparedBy: t('preparedBy', ''),
       preparedByRole: t('preparedByRole', ''),
       preparedByMobile: t('preparedByMobile', ''),
+      quickProposal: (j['quickProposal'] as bool?) ?? false,
     );
   }
 
@@ -291,22 +294,21 @@ class Quotation {
 
 /// The 14-item standard bill of materials.
 List<QuoteBomItem> buildQuoteBom(double kw, int panels, int panelWp, String standard, String phase) {
-  final k = kwText(kw);
-  return [
-    QuoteBomItem(1, 'Solar PV Modules (${standard.toUpperCase()})', '${panelWp}Wp Mono PERC / N-Type TOPCon Bifacial Half-Cut, ALMM listed', 'Premier / Waaree', '$panels Nos'),
-    QuoteBomItem(2, 'Grid-Tie Solar Inverter', '$k kW $phase, Dual MPPT, IP65, Wi-Fi remote monitoring', 'Polycab / Solis', '1 No'),
-    const QuoteBomItem(3, 'Module Mounting Structure (MMS)', 'Hot-dip galvanized GI elevated structure, 6x8 south-facing, wind tested', 'Gen Solar / Apollo GI', '1 Set'),
-    const QuoteBomItem(4, 'AC Distribution Box (ACDB)', 'IP65 polycarbonate enclosure with MCB, Type-II SPD and isolator', 'L&T / Schneider / Havells', '1 No'),
-    const QuoteBomItem(5, 'DC Distribution Box (DCDB)', 'IP65 box with 1000V DC fuse, Type-II DC SPD and isolator', 'Phoenix / Elmex / Sibass', '1 No'),
-    const QuoteBomItem(6, 'DC Solar Cable (4 sq.mm)', 'TUV certified UV-resistant double insulated copper cable (red/black)', 'Polycab / Finolex', 'As required'),
-    const QuoteBomItem(7, 'AC Armoured / Flexible Cable', 'ISI marked FRLS copper / aluminium cable from inverter to ACDB / meter', 'Polycab / RR Kabel', 'As required'),
-    const QuoteBomItem(8, 'Earthing Kit (AC, DC and LA)', '3 Nos chemical copper-bonded earthing electrodes with backfill compound', 'True Power / Ashlok', '3 Sets'),
-    const QuoteBomItem(9, 'Lightning Arrestor (LA)', 'ESE / conventional copper spike lightning protection system', 'JMV / True Power', '1 Set'),
-    const QuoteBomItem(10, 'MC4 Connectors and Lugs', 'IP68 weatherproof solar DC connectors, cable ties and ferrule kit', 'Elmex / Multi-Contact', '1 Lot'),
-    const QuoteBomItem(11, 'Conduit Pipes and Cable Trays', 'UV-stabilized PVC conduits, saddles, flexible pipes and junction boxes', 'Sudhakar / Precision', '1 Lot'),
-    const QuoteBomItem(12, 'Fasteners and Anchoring Hardware', 'SS-304 stainless steel bolts, anchor fasteners and waterproofing sealant', 'Hilti / Fischer', '1 Lot'),
-    const QuoteBomItem(13, 'Bi-Directional Net Meter', 'DISCOM approved smart net meter with calibration and test certificate', 'L&T / Genus / Secure', '1 No'),
-    const QuoteBomItem(14, 'Installation, Liaison and Commissioning', 'Complete EPC execution, DISCOM net-metering, CEIG and PM Surya Ghar portal', 'Gen Solar EPC Team', '1 Job'),
+  return const [
+    QuoteBomItem(1, 'ACDB', 'AC Distribution Box with SPD and MCB', 'Reputed', '1 No'),
+    QuoteBomItem(2, 'DCDB', 'DC Distribution Box with fuse and SPD', 'Reputed', '1 No'),
+    QuoteBomItem(3, 'AC Cable', 'Armoured / flexible copper cable', 'Polycab', 'As required (m)'),
+    QuoteBomItem(4, 'DC Cable', '4 sq.mm UV-resistant solar cable', 'Polycab', 'As required (m)'),
+    QuoteBomItem(5, 'Lightning Cable', 'Copper / GI down conductor', 'Polycab', 'As required (m)'),
+    QuoteBomItem(6, 'MC4 Connectors', '4 sq.mm IP67 waterproof pairs', 'Multiple', 'As required (nos)'),
+    QuoteBomItem(7, 'Insulation Tape', 'Electrical insulation tape, FR grade', 'Multiple', 'As required (sets)'),
+    QuoteBomItem(8, 'Cable Ties', '300 mm UV-resistant cable ties', 'Multiple', 'As required (pkt)'),
+    QuoteBomItem(9, 'PVC Pipes', '25 mm heavy gauge conduit pipe', 'Multiple', 'As required (m)'),
+    QuoteBomItem(10, 'PVC Bends & T Bends', '25 mm bends and T-joints', 'Reputed', 'As required (nos)'),
+    QuoteBomItem(11, 'Earthing System', 'Copper-bonded earthing with pit cover (AC, DC, LA)', 'Reputed', '3 pits'),
+    QuoteBomItem(12, 'Lightning Arrestor', 'ESE / conventional multi-spike lightning arrestor', 'Multiple', '1 No'),
+    QuoteBomItem(13, 'Lugs (AC / DC)', 'Aluminium / copper ring-type lugs', 'Multiple', 'As required (nos)'),
+    QuoteBomItem(14, 'Hardware', 'SS 304 nuts and bolts with washers', 'Multiple', 'As required (nos)'),
   ];
 }
 
@@ -325,6 +327,7 @@ QuotationInput quotationFromEstimate({
   String preparedBy = '',
   String preparedByRole = '',
   String preparedByMobile = '',
+  bool quickProposal = false,
 }) {
   final now = DateTime.now();
   final std = e.dcr ? 'DCR' : 'Non-DCR';
@@ -358,5 +361,6 @@ QuotationInput quotationFromEstimate({
     preparedBy: preparedBy,
     preparedByRole: preparedByRole,
     preparedByMobile: preparedByMobile,
+    quickProposal: quickProposal,
   );
 }

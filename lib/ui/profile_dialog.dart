@@ -306,7 +306,7 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
 
     final details = ListenableBuilder(
       listenable: s.emp,
-      builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 18), children: [
+      builder: (context, _) => SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 18), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SectionCard(
           icon: Icons.person_outline,
           title: 'Personal Information (Editable)',
@@ -347,7 +347,7 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
             InfoRow('Date of joining', _or(a?.joined ?? '')),
           ]),
         ),
-      ]),
+      ])),
     );
 
     final hier = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [

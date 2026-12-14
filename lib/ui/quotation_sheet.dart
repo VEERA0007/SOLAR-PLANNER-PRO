@@ -242,7 +242,7 @@ class _QuotationSheetState extends State<_QuotationSheet> {
             ),
           ]),
           const SizedBox(height: 8),
-          Text('7-page Gensolar Quotation with in-app preview. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
+          Text(q.quickProposal ? '4-page Gensolar Proposal with in-app preview. PDF and Word carry the same numbers.' : '7-page Gensolar DPR with in-app preview. PDF and Word carry the same numbers.', textAlign: TextAlign.center, style: TextStyle(color: C.mute, fontSize: 11.5)),
               ],
             ),
           ),

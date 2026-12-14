@@ -474,7 +474,7 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     expect(find.text('NA'), findsWidgets);
-    expect(find.byType(TextField), findsWidgets);
+    expect(find.byType(TextField), findsNothing);
     expect(find.text('Save Profile'), findsNothing);
     expect(find.textContaining('Switch'), findsNothing);
     await _shot(t, 'profile-customer-owner');
@@ -502,7 +502,7 @@ void main() {
     expect(find.text('testing@gmail.com'), findsWidgets);
     expect(find.text('+91 9533334645'), findsWidgets);
     expect(find.byIcon(Icons.photo_camera), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(TextField), findsWidgets);
     await _shot(t, 'profile-employee');
     await t.tap(find.text('Hierarchy'));
     await t.pumpAndSettle();

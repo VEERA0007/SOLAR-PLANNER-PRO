@@ -24,14 +24,14 @@ const _monthsFull = [
 ];
 const _weekdaysFull = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-class EmpAttendancePage extends StatefulWidget {
+class AttendancePage extends StatefulWidget {
   final AppState state;
-  const EmpAttendancePage({super.key, required this.state});
+  const AttendancePage({super.key, required this.state});
   @override
-  State<EmpAttendancePage> createState() => _EmpAttendancePageState();
+  State<AttendancePage> createState() => _AttendancePageState();
 }
 
-class _EmpAttendancePageState extends State<EmpAttendancePage> with SingleTickerProviderStateMixin {
+class _AttendancePageState extends State<AttendancePage> with SingleTickerProviderStateMixin {
   late final TabController tc = TabController(length: 3, vsync: this);
   @override
   void dispose() {
@@ -973,3 +973,6 @@ class _DateBox extends StatelessWidget {
     );
   }
 }
+
+/// Backward-compatible alias.
+typedef EmpAttendancePage = AttendancePage;

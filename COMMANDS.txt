@@ -1,0 +1,43 @@
+====================================================================
+SOLAR PLANNER & SOLAR PLANNER PRO - UNIVERSAL RUN & GITHUB COMMANDS
+Works identically in CMD, PowerShell, VS Code Terminal, and Git Bash
+====================================================================
+
+--------------------------------------------------------------------
+1. SOLAR PLANNER (D:\SOLAR PLANNER\solar-planner)
+--------------------------------------------------------------------
+
+[Install & Run Server]
+npm --prefix "D:\SOLAR PLANNER\solar-planner" install
+npm --prefix "D:\SOLAR PLANNER\solar-planner" start
+
+[Push Code to GitHub]
+git -C "D:\SOLAR PLANNER\solar-planner" init
+git -C "D:\SOLAR PLANNER\solar-planner" branch -M main
+git -C "D:\SOLAR PLANNER\solar-planner" add .
+git -C "D:\SOLAR PLANNER\solar-planner" commit -m "Update Solar Planner"
+git -C "D:\SOLAR PLANNER\solar-planner" push https://github.com/VEERA0007/SOLAR-PLANNER.git main --force
+
+[1-Line Shortcuts]
+cmd /c "D:\SOLAR PLANNER\solar-planner\start-server.bat"
+cmd /c "D:\SOLAR PLANNER\solar-planner\push-to-github.bat"
+
+
+--------------------------------------------------------------------
+2. SOLAR PLANNER PRO (D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO)
+--------------------------------------------------------------------
+
+[Install & Run Server]
+npm --prefix "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO\server" install
+npm --prefix "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO\server" start
+
+[Push Code to GitHub]
+git -C "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO" init
+git -C "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO" branch -M main
+git -C "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO" add .
+git -C "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO" commit -m "Update Solar Planner Pro"
+git -C "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO" push https://github.com/VEERA0007/SOLAR-PLANNER-PRO.git main --force
+
+[1-Line Shortcuts]
+cmd /c "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO\start-server.bat"
+cmd /c "D:\SOLAR PLANNER PRO\SOLAR-PLANNER-PRO\push-to-github.bat"

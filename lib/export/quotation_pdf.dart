@@ -8,19 +8,91 @@ import 'text_clean.dart';
 
 const String kCompanyName = 'Genesis Poweronics India Private Limited (Gensolar)';
 
-const _navy = PdfColor.fromInt(0xFF0F2942);
-const _navyDark = PdfColor.fromInt(0xFF081B2E);
-const _green = PdfColor.fromInt(0xFF047857);
-const _amber = PdfColor.fromInt(0xFFD97706);
-const _orange = PdfColor.fromInt(0xFFE65100);
-const _slate = PdfColor.fromInt(0xFF334155);
-const _muted = PdfColor.fromInt(0xFF64748B);
-const _light = PdfColor.fromInt(0xFFF8FAFC);
-const _tintGreen = PdfColor.fromInt(0xFFECFDF5);
-const _tintAmber = PdfColor.fromInt(0xFFFFFBEB);
+const _green = PdfColor.fromInt(0xFF0E6B4E);
+const _gold = PdfColor.fromInt(0xFFFACC15);
+const _ink = PdfColor.fromInt(0xFF0F172A);
+const _slate = PdfColor.fromInt(0xFF1E293B);
+const _muted = PdfColor.fromInt(0xFF475569);
+const _grayLabel = PdfColor.fromInt(0xFF64748B);
 const _border = PdfColor.fromInt(0xFFCBD5E1);
+const _cellShade = PdfColor.fromInt(0xFFF4F7F9);
+const _coverBgMask = PdfColor.fromInt(0xFFF7F8F9);
+const _barGrey = PdfColor.fromInt(0xFF94A3B8);
+const _barGreen = PdfColor.fromInt(0xFF16A34A);
+const _barBlue = PdfColor.fromInt(0xFF2563EB);
+const _barAmber = PdfColor.fromInt(0xFFF59E0B);
 
-/// Builds the 7-page Gen Solar QUOTATION PDF on the official Gensolar letterhead.
+const List<String> _kPage3TermsBullets = [
+  'Taxes: GST will be charged as per applicable norms - 5% on 70% of the project value (inverter & panels) and 18% on 30% of the project value (other components/services), resulting in an effective rate of ~8.9%. Any statutory revisions or new taxes/duties at the time of dispatch will be extra.',
+  "In the event of order cancellation 10% of order value shall be forfeited. No CASH transaction is allowed. If paid in CASH, the company shall not hold the responsibility for the non-credit of the amount in the company's account.",
+  'Note: Purchase Order to be released on our Works Address: M/s. Genesis Poweronics India Pvt. Ltd., Plot No.21 & 22, Phase -IV, IDA, Jeedimetla, Hyderabad.',
+];
+
+const String _kPage3BankLine =
+    'Bank Details: A/C Name: GENESIS POWERONICS INDIA PRIVATE LIMITED, Bank: SBI BANK A/c No: 35164436676, IFSC Code: SBIN0013270. Branch: CITY CENTER, BANJARAHILLS, HYDERABAD. GSTIN: 36AACCG6182G1ZK';
+
+const List<String> _kScopeGenSolar = [
+  'Detailed site survey, rooftop shadow assessment and south-facing solar PV engineering design.',
+  'Supply of the modules, inverter, mounting structure and balance of system listed in Annexures A to C and the BOM, with serial warranty certificates.',
+  'Design, fabrication and installation of the hot-dip galvanized (HDGI) module mounting structure.',
+  'Complete DC and AC electrical balance-of-system installation and wiring.',
+  'Dedicated earthing pits (AC, DC and lightning) and ESE / multi-spike lightning arrestor installation.',
+  'End-to-end DISCOM feasibility approval, CEIG (if applicable) and bi-directional net metering liaison.',
+  'Testing, commissioning, synchronization with the utility grid and mobile monitoring app handover.',
+  'PM Surya Ghar Muft Bijli Yojana National Portal registration, inspection upload and subsidy claim filing (for eligible DCR systems).',
+  'Post-commissioning user orientation, as-built documentation and scheduled O&M support.',
+];
+
+const List<String> _kScopeClient = [
+  'Providing clear, obstruction-free rooftop access, ladder / stairway entry and safe material storage during execution.',
+  'Providing construction water and single / three-phase power supply on site during installation and testing.',
+  'Ensuring rooftop structural soundness and completing any pre-existing civil waterproofing before MMS installation.',
+  'Furnishing timely KYC, latest electricity bill (USC / service no.), ownership proof and bank details for the DISCOM and the PM Surya Ghar portal.',
+  'Paying statutory DISCOM application, net-meter cost or load enhancement charges (where billed directly by the DISCOM to the consumer).',
+  'Providing active home Wi-Fi / internet connectivity near the inverter location for continuous cloud monitoring.',
+];
+
+const List<String> _kPage6ModuleSubs = [
+  '5 years for material.',
+  '10 years limited warranty of 90% power output.',
+  '25 years limited linear performance warranty of 80% power output.',
+];
+
+const List<String> _kPage6TermsBullets = [
+  "Inverter: 8 years manufacturer's warranty.",
+  'BOM Materials: 1 year warranty.',
+  'Workmanship: 2 years installation warranty by Gen Solar.',
+  'Warranty begins from the date of commissioning.',
+  'Damage due to misuse, poor maintenance, abnormal service, or unauthorized tampering.',
+  'Electrical faults arising from local grid issues.',
+  'Exposure to abnormal environmental conditions (acid rain, unprecedented heavy winds, floods, etc.).',
+  'Provide site access and ensure readiness before project commencement.',
+  'Carry out civil works if required (trenching, foundations, fencing, drainage, etc.).',
+  'Provide internet connectivity at the inverter location for monitoring.',
+  'Ensure regular cleaning of solar panels for optimum performance.',
+  'Support with permits, approvals, and statutory clearances.',
+];
+
+const List<String> _kPage7ClosingBullets = [
+  'Project commissioning dates may vary as per state-wise net-metering policy.',
+  'Client shall provide Road Permit directly to the material vendor, if applicable.',
+  'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or any other unforeseeable events beyond its control.',
+  'All information shared by Gen Solar during tendering or project execution is strictly confidential and may not be disclosed, reproduced, or circulated without written permission.',
+];
+
+String _dateDmy(String raw) {
+  if (raw.trim().isNotEmpty) return raw.trim();
+  final d = DateTime.now();
+  return '${d.day.toString().padLeft(2, '0')}-${d.month.toString().padLeft(2, '0')}-${d.year}';
+}
+
+String _validUntil() {
+  final d = DateTime.now().add(const Duration(days: 21));
+  return '${d.day.toString().padLeft(2, '0')} ${kMonthShort[d.month - 1]} ${d.year} (21 days from the date of issue)';
+}
+
+/// Builds the exact 7-page Full DPR (Estimator & Give a Quotation) or exact 5-page Proposal (Quick Estimator)
+/// matching the reference Gen Solar PDF layout verbatim.
 Future<Uint8List> buildQuotationPdf(
   Quotation q, {
   required Uint8List header,
@@ -30,686 +102,970 @@ Future<Uint8List> buildQuotationPdf(
   Uint8List? paymentTermsImg,
 }) async {
   final p = q.i;
+  final isQuick = p.quickProposal;
+  final totalPages = isQuick ? 4 : 7;
   final headerImg = pw.MemoryImage(header);
   final footerImg = pw.MemoryImage(footer);
   final coverMemory = (coverBg != null && coverBg.isNotEmpty) ? pw.MemoryImage(coverBg) : null;
   final stepsMemory = (stepsImg != null && stepsImg.isNotEmpty) ? pw.MemoryImage(stepsImg) : null;
   final payMemory = (paymentTermsImg != null && paymentTermsImg.isNotEmpty) ? pw.MemoryImage(paymentTermsImg) : null;
 
+  final kwStr = kwText(q.capacityKwp);
+  final customerName = p.customerName.trim().isEmpty ? 'Valued Solar Customer' : p.customerName.trim();
+  final customerMobile = p.customerMobile.trim().isEmpty ? 'Not Provided' : p.customerMobile.trim();
+  final siteAddress = p.sitePlace.trim().isEmpty ? 'Hyderabad' : p.sitePlace.trim();
+  final projectName = p.plantTitle.trim().isNotEmpty
+      ? p.plantTitle.trim().toUpperCase()
+      : '${customerName.toUpperCase()} SOLAR POWER PLANT';
+  final projectSize = '$kwStr KW ${p.moduleStandard.toUpperCase()} ${p.systemType.toUpperCase()} ROOFTOP SOLAR';
+  final refNo = p.quoteNumber.trim().isEmpty ? 'GS-SOLAR-001' : p.quoteNumber.trim();
+  final dateStr = _dateDmy(p.dateLabel);
+  final validUntilStr = _validUntil();
+  final roofSqft = math.max(85, (q.capacityKwp * 51).round());
+  final repName = p.preparedBy.trim().isEmpty ? 'Sales Manager' : p.preparedBy.trim();
+  final repPhone = p.preparedByMobile.trim().isEmpty ? '+91 95333 34645' : p.preparedByMobile.trim();
+
   final doc = pw.Document(
-    title: '${cleanText(q.title)} - Gensolar Quotation',
-    author: 'Genesis Poweronics India Private Limited (Gensolar)',
+    title: '${cleanText(q.title)} - ${isQuick ? 'Gensolar Proposal' : 'Gensolar DPR'}',
+    author: kCompanyName,
   );
 
   pw.Text t(
     String s, {
-    double size = 8.8,
+    double size = 7.7,
     pw.FontWeight? weight,
     PdfColor color = _slate,
     pw.TextAlign? align,
-    double? height,
+    double? lineSpacing,
+    int? maxLines,
+    pw.Font? font,
   }) =>
       pw.Text(
         cleanText(s),
         textAlign: align,
-        style: pw.TextStyle(fontSize: size, fontWeight: weight, color: color, lineSpacing: height),
+        maxLines: maxLines,
+        style: pw.TextStyle(
+          font: font,
+          fontSize: size,
+          fontWeight: weight,
+          color: color,
+          lineSpacing: lineSpacing,
+        ),
       );
 
-  pw.Widget heading(String s, {PdfColor bg = _navy}) => pw.Container(
+  pw.Widget greenBar(String title) => pw.Container(
         width: double.infinity,
-        padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: pw.BoxDecoration(color: bg, borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4))),
-        child: pw.Text(cleanText(s), style: pw.TextStyle(color: PdfColors.white, fontSize: 9.6, fontWeight: pw.FontWeight.bold)),
+        color: _green,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 3.4),
+        child: t(title, size: 8.1, weight: pw.FontWeight.bold, color: PdfColors.white),
       );
 
-  pw.Widget kv(String k, String v, {bool bold = false, PdfColor? color, PdfColor? bg}) => pw.Container(
-        color: bg,
-        padding: const pw.EdgeInsets.symmetric(vertical: 3.2, horizontal: 6),
+  pw.Widget kvGrid(List<List<String>> rows, {double col1W = 158, double padV = 3.2}) => pw.Table(
+        border: pw.TableBorder.all(color: _border, width: 0.45),
+        columnWidths: {
+          0: pw.FixedColumnWidth(col1W),
+          1: const pw.FlexColumnWidth(),
+        },
+        children: [
+          for (final r in rows)
+            pw.TableRow(
+              children: [
+                pw.Container(
+                  color: _cellShade,
+                  padding: pw.EdgeInsets.symmetric(horizontal: 6, vertical: padV),
+                  child: t(r[0], size: 7.6, weight: pw.FontWeight.bold, color: _slate),
+                ),
+                pw.Container(
+                  color: PdfColors.white,
+                  padding: pw.EdgeInsets.symmetric(horizontal: 6, vertical: padV),
+                  child: t(r[1], size: 7.6, color: _slate),
+                ),
+              ],
+            ),
+        ],
+      );
+
+  pw.Widget dotBullet(String text, {double leftPad = 14, double size = 7.5, double bottom = 2.0}) => pw.Padding(
+        padding: pw.EdgeInsets.only(left: leftPad, bottom: bottom),
         child: pw.Row(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Expanded(flex: 5, child: t(k, size: 8.6, weight: bold ? pw.FontWeight.bold : null)),
-            pw.SizedBox(width: 8),
-            pw.Expanded(
-              flex: 5,
-              child: t(v, size: 8.8, color: color ?? _navy, weight: bold ? pw.FontWeight.bold : null, align: pw.TextAlign.right),
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(top: 3.2, right: 6),
+              child: pw.Container(
+                width: 2.6,
+                height: 2.6,
+                decoration: const pw.BoxDecoration(color: _ink, shape: pw.BoxShape.circle),
+              ),
             ),
+            pw.Expanded(child: t(text, size: size, color: _slate, lineSpacing: 1.2)),
           ],
         ),
       );
 
-  pw.Widget table(
-    List<String> headers,
-    List<List<String>> rows, {
-    PdfColor head = _navy,
-    double size = 7.8,
-    Map<int, pw.TableColumnWidth>? widths,
-    double cellPadV = 3.2,
-    double cellPadH = 4.5,
-  }) =>
-      pw.TableHelper.fromTextArray(
-        headerStyle: pw.TextStyle(color: PdfColors.white, fontSize: size, fontWeight: pw.FontWeight.bold),
-        headerDecoration: pw.BoxDecoration(color: head),
-        cellStyle: pw.TextStyle(fontSize: size, color: _slate),
-        cellPadding: pw.EdgeInsets.symmetric(horizontal: cellPadH, vertical: cellPadV),
-        headerPadding: pw.EdgeInsets.symmetric(horizontal: cellPadH, vertical: cellPadV + 0.8),
-        rowDecoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _border, width: 0.4))),
-        oddRowDecoration: const pw.BoxDecoration(color: _light, border: pw.Border(bottom: pw.BorderSide(color: _border, width: 0.4))),
-        border: pw.TableBorder.all(color: _border, width: 0.5),
-        columnWidths: widths,
-        headers: headers.map(cleanText).toList(),
-        data: rows.map((r) => r.map(cleanText).toList()).toList(),
-      );
-
-  pw.Widget bullet(String text, {double size = 8.4}) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 3.5),
-        child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Container(
-            width: 4,
-            height: 4,
-            margin: const pw.EdgeInsets.only(top: 3.5, right: 6),
-            decoration: const pw.BoxDecoration(color: _green, shape: pw.BoxShape.circle),
-          ),
-          pw.Expanded(child: t(text, size: size, height: 1.5)),
-        ]),
-      );
-
-  pw.Widget statTile(String label, String value, {PdfColor accent = _navy, PdfColor bg = _light}) => pw.Expanded(
-        child: pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-          decoration: pw.BoxDecoration(
-            color: bg,
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-            border: pw.Border.all(color: _border, width: 0.6),
-          ),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            t(label, size: 7.4, color: _muted),
-            pw.SizedBox(height: 2),
-            t(value, size: 10.5, weight: pw.FontWeight.bold, color: accent),
-          ]),
+  pw.Widget dashBullet(String text, {double leftPad = 4, double size = 7.45, double bottom = 2.2}) => pw.Padding(
+        padding: pw.EdgeInsets.only(left: leftPad, bottom: bottom),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.SizedBox(width: 9, child: t('-', size: size, weight: pw.FontWeight.bold, color: _slate)),
+            pw.Expanded(child: t(text, size: size, color: _slate, lineSpacing: 1.15)),
+          ],
         ),
       );
 
-  void addLetterheadPage(int pageNo, List<pw.Widget> body) {
+  void addLetterheadPage(int pageNum, pw.Widget body) {
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: pw.EdgeInsets.zero,
-        build: (ctx) => pw.Column(
+        build: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           children: [
-            pw.Image(headerImg, width: PdfPageFormat.a4.width, fit: pw.BoxFit.fitWidth),
-            pw.Container(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 28, vertical: 4),
-              decoration: const pw.BoxDecoration(
-                color: _light,
-                border: pw.Border(bottom: pw.BorderSide(color: _border, width: 0.6)),
-              ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            pw.Padding(
+              padding: const pw.EdgeInsets.fromLTRB(42, 9, 42, 0),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
-                  pw.Expanded(child: t(q.headline, size: 8.2, weight: pw.FontWeight.bold, color: _navy)),
-                  t('Ref: ${p.quoteNumber.isEmpty ? 'GEN-SOLAR' : p.quoteNumber}  |  Page $pageNo of 7', size: 7.8, color: _muted),
+                  pw.Center(child: pw.Image(headerImg, height: 34, fit: pw.BoxFit.contain)),
+                  pw.SizedBox(height: 4),
+                  pw.Align(
+                    alignment: pw.Alignment.centerRight,
+                    child: t('Ref: $refNo  |  Page $pageNum of $totalPages', size: 7.4, color: _grayLabel),
+                  ),
                 ],
               ),
             ),
             pw.Expanded(
               child: pw.Padding(
-                padding: const pw.EdgeInsets.fromLTRB(28, 10, 28, 8),
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: body),
+                padding: const pw.EdgeInsets.fromLTRB(42, 3, 42, 3),
+                child: body,
               ),
             ),
-            pw.Image(footerImg, width: PdfPageFormat.a4.width, fit: pw.BoxFit.fitWidth),
+            pw.Image(footerImg, width: PdfPageFormat.a4.width, height: 92, fit: pw.BoxFit.contain),
           ],
         ),
       ),
     );
   }
 
-  final contactPhone = p.preparedByMobile.isNotEmpty ? p.preparedByMobile : '+91 95333 34645';
-  final preparedByLine = p.preparedBy.isEmpty
-      ? 'Gen Solar EPC Team'
-      : (p.preparedByRole.isEmpty ? p.preparedBy : '${p.preparedBy} (${p.preparedByRole})');
-
   // =========================================================================
-  // PAGE 1: COVER PAGE (QUOTATION)
+  // PAGE 1 — EXACT REFERENCE COVER PAGE (Raju_5kW.pdf Page 1)
   // =========================================================================
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4,
       margin: pw.EdgeInsets.zero,
-      build: (ctx) => pw.Stack(
-        fit: pw.StackFit.expand,
-        children: [
-          if (coverMemory != null)
-            pw.Image(coverMemory, fit: pw.BoxFit.cover)
-          else
-            pw.Container(color: _navyDark),
-          // Mask any legacy "DPR" label on the cover background and show crisp QUOTATION badge
-          pw.Positioned(
-            top: 42,
-            left: 34,
-            right: 34,
-            child: pw.Container(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              decoration: pw.BoxDecoration(
-                color: _navyDark,
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(10)),
-                border: pw.Border.all(color: _amber, width: 1.5),
+      build: (_) {
+        const w = 595.28;
+        const h = 841.89;
+        final coverRows = <List<String>>[
+          ['PROJECT NAME', projectName],
+          ['PROJECT SIZE', projectSize],
+          ['CUSTOMER NAME', customerName.toUpperCase()],
+          ['MOBILE NUMBER', customerMobile],
+          ['ADDRESS', siteAddress],
+        ];
+
+        return pw.Stack(
+          children: [
+            if (coverMemory != null)
+              pw.Positioned(left: 0, top: 0, right: 0, bottom: 0, child: pw.Image(coverMemory, fit: pw.BoxFit.fill))
+            else
+              pw.Positioned(left: 0, top: 0, right: 0, bottom: 0, child: pw.Container(color: _coverBgMask)),
+
+            // Quick Estimator ONLY: replace baked "DPR (Detailed Project Report)" with "PROPOSAL"
+            if (isQuick)
+              pw.Positioned(
+                left: 294,
+                top: 364,
+                width: 286,
+                height: 132,
+                child: pw.Container(
+                  color: _coverBgMask,
+                  alignment: pw.Alignment.center,
+                  child: t('PROPOSAL', size: 36, weight: pw.FontWeight.bold, color: _green),
+                ),
               ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: pw.CrossAxisAlignment.center,
+
+            // Write the 5 lines INSIDE the existing yellow-gold rounded box of gensolar-cover-bg.jpg
+            pw.Positioned(
+              left: 28,
+              top: 564,
+              width: 396,
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                    pw.Text(
-                      'QUOTATION',
-                      style: pw.TextStyle(color: _amber, fontSize: 24, fontWeight: pw.FontWeight.bold, letterSpacing: 2.2),
+                  for (var idx = 0; idx < coverRows.length; idx++)
+                    pw.Padding(
+                      padding: pw.EdgeInsets.only(bottom: idx == 3 ? 12 : 14),
+                      child: pw.Row(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.SizedBox(
+                            width: 106,
+                            child: t(
+                              coverRows[idx][0],
+                              size: 9.2,
+                              weight: pw.FontWeight.bold,
+                              color: _ink,
+                              font: pw.Font.courierBold(),
+                            ),
+                          ),
+                          pw.SizedBox(
+                            width: 12,
+                            child: t(
+                              ':',
+                              size: 9.2,
+                              weight: pw.FontWeight.bold,
+                              color: _ink,
+                              font: pw.Font.courierBold(),
+                            ),
+                          ),
+                          pw.Expanded(
+                            child: t(
+                              coverRows[idx][1],
+                              size: 9.2,
+                              weight: idx == 4 ? pw.FontWeight.normal : pw.FontWeight.bold,
+                              color: _ink,
+                              font: idx == 4 ? pw.Font.helvetica() : pw.Font.courierBold(),
+                              maxLines: 2,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    pw.SizedBox(height: 3),
-                    t('Techno-Commercial Rooftop Solar Proposal', size: 10.5, color: PdfColors.white),
-                  ]),
-                  pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                    t('Ref: ${p.quoteNumber.isEmpty ? 'GS-QUOTE' : p.quoteNumber}', size: 9.5, weight: pw.FontWeight.bold, color: PdfColors.white),
-                    pw.SizedBox(height: 2),
-                    t('Date: ${p.dateLabel}', size: 8.8, color: _border),
-                  ]),
                 ],
               ),
             ),
-          ),
-          // Bottom translucent proposal summary panel
-          pw.Positioned(
-            left: 34,
-            right: 34,
-            bottom: 36,
-            child: pw.Container(
-              padding: const pw.EdgeInsets.all(18),
-              decoration: pw.BoxDecoration(
-                color: _navyDark,
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(10)),
-                border: pw.Border.all(color: _amber, width: 1.2),
+
+            // Bottom-right DATE inside the existing dark green bottom strip
+            pw.Positioned(
+              right: 22,
+              bottom: 24,
+              child: t('DATE: $dateStr', size: 10.5, weight: pw.FontWeight.bold, color: PdfColors.white),
+            ),
+
+            if (coverMemory == null && !isQuick)
+              pw.Positioned(
+                left: 0,
+                top: h * 0.42,
+                width: w,
+                child: pw.Center(child: t('DPR', size: 36, weight: pw.FontWeight.bold, color: _green)),
               ),
-              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                t(q.title, size: 16, weight: pw.FontWeight.bold, color: PdfColors.white),
-                pw.SizedBox(height: 6),
-                pw.Divider(color: _amber, thickness: 1),
-                pw.SizedBox(height: 6),
-                pw.Row(children: [
-                  pw.Expanded(
-                    child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                      t('PREPARED FOR', size: 7.8, weight: pw.FontWeight.bold, color: _amber),
-                      pw.SizedBox(height: 3),
-                      t(p.customerName.isEmpty ? 'Valued Customer' : p.customerName, size: 11.5, weight: pw.FontWeight.bold, color: PdfColors.white),
-                      if (p.sitePlace.isNotEmpty) t(p.sitePlace, size: 9.2, color: _border),
-                      if (p.customerMobile.isNotEmpty) t('Mobile: ${p.customerMobile}', size: 8.8, color: _border),
-                      if (p.usc.isNotEmpty) t('USC / Service No: ${p.usc}', size: 8.5, color: _border),
-                    ]),
-                  ),
-                  pw.SizedBox(width: 14),
-                  pw.Expanded(
-                    child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                      t('SYSTEM SNAPSHOT', size: 7.8, weight: pw.FontWeight.bold, color: _amber),
-                      pw.SizedBox(height: 3),
-                      t('${q.capacityKwp.toStringAsFixed(2)} kWp  |  ${p.systemType} (${p.moduleStandard})', size: 10.2, weight: pw.FontWeight.bold, color: PdfColors.white),
-                      t('${p.panelCount} x ${p.panelWp} Wp High-Efficiency Modules', size: 8.8, color: _border),
-                      t('Net Payable: ${inr(q.netPayable)}', size: 10.5, weight: pw.FontWeight.bold, color: _amber),
-                      t('Est. Generation: ${groupIndian(q.annualGen)} kWh / Year', size: 8.8, color: _border),
-                    ]),
-                  ),
-                ]),
-                pw.SizedBox(height: 10),
-                pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: pw.BoxDecoration(
-                    color: _navy,
-                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-                  ),
-                  child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                    t(kCompanyName, size: 8.2, weight: pw.FontWeight.bold, color: PdfColors.white),
-                    t('Contact: $contactPhone', size: 8.2, weight: pw.FontWeight.bold, color: _amber),
-                  ]),
-                ),
-              ]),
+          ],
+        );
+      },
+    ),
+  );
+
+  // =========================================================================
+  // PAGE 2 — EXACT REFERENCE PAGE 2 (PROPOSAL DETAILS & ABOUT GEN SOLAR)
+  // =========================================================================
+  pw.Widget subHead(String s) => pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 5.5, bottom: 2.0),
+        child: t(s, size: 8.1, weight: pw.FontWeight.bold, color: _green),
+      );
+
+  pw.Widget bodyPara(String s, {bool indent = true}) => pw.Padding(
+        padding: pw.EdgeInsets.only(left: indent ? 15 : 0, bottom: 3.0),
+        child: t(s, size: 7.55, color: _slate, lineSpacing: 1.25),
+      );
+
+  addLetterheadPage(
+    2,
+    pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        // Dark green title banner
+        if (isQuick)
+          pw.Container(
+            width: double.infinity,
+            color: _green,
+            padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            child: t('PROPOSAL', size: 13.5, weight: pw.FontWeight.bold, color: PdfColors.white),
+          )
+        else
+          pw.Container(
+            width: double.infinity,
+            color: _green,
+            padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5.5),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                t('25 YEARS OF GENESIS POWERONICS EXCELLENCE | SOLAR PV PROPOSAL',
+                    size: 6.6, weight: pw.FontWeight.bold, color: _gold),
+                pw.SizedBox(height: 2.5),
+                t('DETAILED PROJECT REPORT', size: 13.5, weight: pw.FontWeight.bold, color: PdfColors.white),
+              ],
             ),
           ),
+        pw.SizedBox(height: 9),
+
+        greenBar('PROPOSAL DETAILS'),
+        kvGrid([
+          ['Consumer category and phase', '${p.consumerCategory}, ${p.phaseType}'],
+          ['Estimated roof footprint', '~$roofSqft sq. Ft'],
+          ['Offer valid until', validUntilStr],
+        ]),
+        pw.SizedBox(height: 10),
+
+        greenBar('ABOUT GEN SOLAR - GO SOLAR. GO SMART. GO GEN SOLAR.'),
+        pw.SizedBox(height: 2),
+
+        subHead('Go Solar. Go Smart. Go Gen Solar'),
+        bodyPara(
+          "At Gen Solar, we believe clean energy should be simple, affordable, and within everyone's reach. Our mission is to make solar power not just a choice, but the smart choice for homes and businesses everywhere. Gen Solar is powered by the strong legacy of Genesis Poweronics, a trusted name in energy solutions for over 25 years.",
+        ),
+
+        subHead('A Legacy of Power, A Vision for Change'),
+        bodyPara(
+          'For more than two decades, Genesis Poweronics has delivered reliable power solutions across India. Over time, the company expanded into IT, real estate, and wellness, always guided by innovation, quality, and trust. That deep expertise in energy naturally inspired the next big step: a cleaner, brighter future. This vision gave birth to Gen Solar, a Genesis Poweronics venture dedicated to making solar energy the way forward.',
+        ),
+
+        subHead('Our Solar Solutions'),
+        bodyPara('We provide end-to-end solar energy systems, tailored to your needs:', indent: false),
+        dotBullet('Expert consultation and system design', leftPad: 22),
+        dotBullet('Quality procurement and hassle-free installation', leftPad: 22),
+        dotBullet('Reliable after-sales service and long-term support', leftPad: 22),
+
+        subHead('Every Project Is:'),
+        dotBullet('Built with Tier 1 global components for maximum efficiency and durability', leftPad: 22),
+        dotBullet('Managed by our in-house specialists to ensure accountability and excellence', leftPad: 22),
+        dotBullet('Backed by 24x7 customer support, giving you peace of mind for years to come', leftPad: 22),
+
+        subHead('Gen Solar The Value We Deliver'),
+        bodyPara(
+          'Choosing Gen Solar is not just about going green. It is also about creating a long-term financial asset. With our systems, you can:',
+          indent: false,
+        ),
+        dotBullet('Earn over 30% ROI annually', leftPad: 22),
+        dotBullet('Break even in just 3 to 4 years', leftPad: 22),
+        dotBullet('Keep saving for decades ahead', leftPad: 22),
+        bodyPara('And with our flexible financing and zero-cost EMI options, solar becomes affordable from day one.', indent: false),
+
+        subHead('Gen Solar Smart Technology, Better Service'),
+        bodyPara(
+          'Our solar systems come with intelligent monitoring tools so you can track your energy generation, usage, and savings in real time. With the upcoming Gen Solar mobile app, you will have full control of your system anytime, anywhere. We are also backed by a pan-India service network, with issues typically resolved within 24 to 48 hours, because your peace of mind matters to us.',
+        ),
+
+        subHead('Our Mission'),
+        bodyPara(
+          "To accelerate India's clean energy transition by delivering reliable, transparent, high-efficiency solar power systems backed by engineering integrity and lifetime support.",
+        ),
+
+        subHead('Our Vision'),
+        bodyPara(
+          'To empower every Indian home, business and institution with energy independence through world-class solar technology, honest pricing and trusted 25-year performance.',
+        ),
+      ],
+    ),
+  );
+
+  // =========================================================================
+  // PAGE 3 — FULL MODE: STEPS + PRICE SCHEDULE + NOTES + TERMS + BANK + ANNEX A
+  //          QUICK MODE: ONLY COMMERCIAL PRICE SCHEDULE & ITS TABLE
+  // =========================================================================
+  final priceRows = <List<Object>>[
+    ['System Size', '$kwStr KW', false, false],
+    ['Basic system price (supply, installation and commissioning)', inr(q.basicCost), false, false],
+    ['Composite GST (${p.gstPercent.toStringAsFixed(1)}%)', '+ ${inr(q.gstAmount)}', false, false],
+    ['Total contract value (inclusive of GST)', inr(q.grossCost), true, false],
+    [
+      'Less: PM Surya Ghar central subsidy (direct DBT to customer)',
+      q.subsidy > 0 ? '- ${inr(q.subsidy)}' : 'Rs. 0 (Not Applicable)',
+      false,
+      false,
+    ],
+    ['EFFECTIVE NET CUSTOMER INVESTMENT', inr(q.netPayable), true, true],
+  ];
+
+  final priceTable = pw.Center(
+    child: pw.SizedBox(
+      width: 364,
+      child: pw.Table(
+        border: pw.TableBorder.all(color: _border, width: 0.45),
+        columnWidths: const {
+          0: pw.FixedColumnWidth(260),
+          1: pw.FixedColumnWidth(104),
+        },
+        children: [
+          pw.TableRow(
+            decoration: const pw.BoxDecoration(color: _green),
+            children: [
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3.8),
+                child: t('Description', size: 7.8, weight: pw.FontWeight.bold, color: PdfColors.white),
+              ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 3.8),
+                child: t('Amount (INR)', size: 7.8, weight: pw.FontWeight.bold, color: PdfColors.white, align: pw.TextAlign.right),
+              ),
+            ],
+          ),
+          for (final r in priceRows)
+            pw.TableRow(
+              decoration: pw.BoxDecoration(color: (r[3] as bool) ? _green : PdfColors.white),
+              children: [
+                pw.Padding(
+                  padding: pw.EdgeInsets.symmetric(horizontal: 6, vertical: (r[3] as bool) ? 4.0 : 3.3),
+                  child: t(
+                    r[0] as String,
+                    size: 7.55,
+                    weight: (r[2] as bool) ? pw.FontWeight.bold : pw.FontWeight.normal,
+                    color: (r[3] as bool) ? PdfColors.white : _ink,
+                  ),
+                ),
+                pw.Padding(
+                  padding: pw.EdgeInsets.symmetric(horizontal: 6, vertical: (r[3] as bool) ? 4.0 : 3.3),
+                  child: t(
+                    r[1] as String,
+                    size: 7.55,
+                    weight: (r[2] as bool) ? pw.FontWeight.bold : pw.FontWeight.normal,
+                    color: (r[3] as bool) ? PdfColors.white : _ink,
+                    align: pw.TextAlign.right,
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     ),
   );
 
-  // =========================================================================
-  // PAGE 2: ABOUT GENSOLAR + PROJECT & COMMERCIAL SUMMARY
-  // =========================================================================
-  addLetterheadPage(2, [
-    heading('1. ABOUT GENESIS POWERONICS INDIA PRIVATE LIMITED (GENSOLAR)'),
-    pw.SizedBox(height: 6),
-    t(
-      'Genesis Poweronics India Private Limited (Gensolar) is a premier MNRE-aligned solar EPC company specializing in high-yield rooftop and ground-mounted solar power plants across Residential, Commercial, and Industrial segments. With end-to-end engineering, ALMM-approved Tier-1 components, seamless DISCOM net-metering liaison, and PM Surya Ghar Muft Bijli Yojana subsidy support, we deliver reliable 25-year clean energy performance.',
-      size: 8.5,
-      height: 1.8,
-    ),
-    pw.SizedBox(height: 10),
-    heading('2. SYSTEM SPECIFICATION & COMMERCIAL OFFER'),
-    pw.SizedBox(height: 6),
-    pw.Row(children: [
-      statTile('System Capacity', '${q.capacityKwp.toStringAsFixed(2)} kWp', accent: _navy),
-      pw.SizedBox(width: 6),
-      statTile('Annual Generation', '${groupIndian(q.annualGen)} kWh', accent: _green, bg: _tintGreen),
-      pw.SizedBox(width: 6),
-      statTile('Year-1 Savings', inr(q.annualSavings), accent: _orange, bg: _tintAmber),
-      pw.SizedBox(width: 6),
-      statTile('Payback Period', q.payback == null ? '-' : '${fmt1(q.payback!)} Years', accent: _navy),
-    ]),
-    pw.SizedBox(height: 8),
-    pw.Container(
-      decoration: pw.BoxDecoration(
-        border: pw.Border.all(color: _border, width: 0.7),
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-      ),
-      child: pw.Column(children: [
-        kv('Customer Name', p.customerName.isEmpty ? '-' : p.customerName, bg: _light),
-        kv('Site Location', p.sitePlace.isEmpty ? '-' : p.sitePlace),
-        kv('Customer Mobile', p.customerMobile.isEmpty ? '-' : p.customerMobile, bg: _light),
-        kv('Consumer Category & Phase', '${p.consumerCategory}  |  ${p.phaseType}  |  ${p.systemType}'),
-        kv('Solar Module Configuration', '${p.panelCount} Nos x ${p.panelWp} Wp (${p.moduleStandard} ALMM Listed)', bg: _light),
-        kv('Estimated Daily / Monthly Generation', '${q.dailyGen.toStringAsFixed(1)} kWh/day  |  ${groupIndian(q.monthlyGen)} kWh/month'),
-        pw.Divider(color: _border, height: 1),
-        kv('Basic Project Cost (${inr(p.ratePerKw)} / kW)', inr(q.basicCost), bg: _light),
-        kv('GST (${p.gstPercent.toStringAsFixed(1)}%)', inr(q.gstAmount)),
-        kv('Total Gross Project Cost (Incl. GST)', inr(q.grossCost), bold: true, bg: _light),
-        kv(
-          'PM Surya Ghar Central Subsidy',
-          q.subsidy > 0 ? '- ${inr(q.subsidy)} (Direct to Customer Bank A/c)' : 'Not Applicable (${p.consumerCategory} / ${p.moduleStandard})',
-          color: q.subsidy > 0 ? _green : _muted,
-        ),
-        kv('Effective Net Payable Cost', inr(q.netPayable), bold: true, color: _orange, bg: _tintAmber),
-      ]),
-    ),
-    pw.SizedBox(height: 10),
-    heading('3. 25-YEAR FINANCIAL & ENVIRONMENTAL IMPACT', bg: _green),
-    pw.SizedBox(height: 6),
-    pw.Row(children: [
-      statTile('25-Year Gross Savings', inr(q.est.lifetimeSaving), accent: _green, bg: _tintGreen),
-      pw.SizedBox(width: 6),
-      statTile('25-Year Net Profit', inr(q.est.lifetimeProfit), accent: _navy, bg: _light),
-      pw.SizedBox(width: 6),
-      statTile('CO2 Offset (25 Yrs)', '${q.est.co2Tonnes.toStringAsFixed(1)} Tonnes', accent: _green, bg: _tintGreen),
-      pw.SizedBox(width: 6),
-      statTile('Trees Equivalent', '${(q.est.co2Tonnes * 45).round()} Trees', accent: _amber, bg: _tintAmber),
-    ]),
-  ]);
-
-  // =========================================================================
-  // PAGE 3: BILL OF MATERIALS (BOM) & WARRANTIES
-  // =========================================================================
-  addLetterheadPage(3, [
-    heading('4. BILL OF MATERIALS (BOM) & TECHNICAL SPECIFICATIONS'),
-    pw.SizedBox(height: 6),
-    table(
-      ['S.No', 'Component', 'Technical Specification', 'Make / Brand', 'Qty'],
-      [
-        for (final item in q.bom)
-          ['${item.slNo}', item.component, item.specification, item.make, item.qty],
-      ],
-      size: 7.4,
-      cellPadV: 2.8,
-      cellPadH: 4,
-      widths: const {
-        0: pw.FlexColumnWidth(0.7),
-        1: pw.FlexColumnWidth(2.4),
-        2: pw.FlexColumnWidth(4.0),
-        3: pw.FlexColumnWidth(2.0),
-        4: pw.FlexColumnWidth(1.1),
-      },
-    ),
-    pw.SizedBox(height: 10),
-    heading('5. WARRANTIES & PERFORMANCE ASSURANCE', bg: _green),
-    pw.SizedBox(height: 6),
-    pw.Container(
-      padding: const pw.EdgeInsets.all(8),
-      decoration: pw.BoxDecoration(
-        color: _tintGreen,
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-        border: pw.Border.all(color: _green, width: 0.6),
-      ),
-      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        bullet('Solar PV Modules: 12 years product warranty & 25 to 30 years linear power output warranty as per OEM norms.'),
-        bullet('Grid-Tie Solar Inverter: 5 to 10 years standard OEM warranty (extendable as per manufacturer policy).'),
-        bullet('Mounting Structure & Workmanship: 5 years installation workmanship warranty against structural or wiring defects.'),
-        bullet('Free Remote Monitoring Setup: Real-time generation tracking via mobile app / cloud monitoring portal.'),
-      ]),
-    ),
-  ]);
-
-  // =========================================================================
-  // PAGE 4: EXECUTION PROCESS & SCOPE OF WORK
-  // =========================================================================
-  addLetterheadPage(4, [
-    heading('6. PROJECT EXECUTION STEPS (FROM BOOKING TO COMMISSIONING)'),
-    pw.SizedBox(height: 6),
-    if (stepsMemory != null)
-      pw.Container(
-        height: 210,
-        alignment: pw.Alignment.center,
-        decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: _border, width: 0.6),
-          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-        ),
-        padding: const pw.EdgeInsets.all(4),
-        child: pw.Image(stepsMemory, fit: pw.BoxFit.contain),
-      )
-    else
-      table(
-        ['Step', 'Milestone', 'Key Deliverables'],
-        const [
-          ['01', 'Site Survey & 3D Design', 'Shadow analysis, roof assessment & layout finalization'],
-          ['02', 'Portal & DISCOM Application', 'Feasibility approval & PM Surya Ghar registration'],
-          ['03', 'Material Supply & Dispatch', 'ALMM modules, inverter, hot-dip GI structure & BOS'],
-          ['04', 'Installation & Testing', 'Mechanical mounting, DC/AC cabling, earthing & LA'],
-          ['05', 'Net-Metering & Handover', 'Bi-directional meter sync, commissioning & subsidy claim'],
+  addLetterheadPage(
+    3,
+    pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        if (!isQuick) ...[
+          t('STEPS TO GO SOLAR', size: 8.1, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 5),
+          if (stepsMemory != null) ...[
+            pw.Center(child: pw.Image(stepsMemory, width: 511, height: 112, fit: pw.BoxFit.contain)),
+            pw.SizedBox(height: 8),
+          ],
         ],
-        size: 8.2,
-      ),
-    pw.SizedBox(height: 10),
-    heading('7. SCOPE OF WORK MATRIX'),
-    pw.SizedBox(height: 6),
-    pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-      pw.Expanded(
-        child: pw.Container(
-          padding: const pw.EdgeInsets.all(9),
-          decoration: pw.BoxDecoration(
-            color: _light,
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-            border: pw.Border.all(color: _border, width: 0.6),
-          ),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            t('GENSOLAR EPC SCOPE', size: 8.8, weight: pw.FontWeight.bold, color: _navy),
-            pw.SizedBox(height: 5),
-            bullet('Complete system engineering, 3D shadow layout & structural design.'),
-            bullet('Supply, transport & unloading of all BOM materials at site.'),
-            bullet('Installation, AC/DC wiring, chemical earthing & lightning arrestor.'),
-            bullet('DISCOM net-metering coordination, inspection & commissioning.'),
-            bullet('PM Surya Ghar portal registration & subsidy documentation support.'),
-          ]),
-        ),
-      ),
-      pw.SizedBox(width: 10),
-      pw.Expanded(
-        child: pw.Container(
-          padding: const pw.EdgeInsets.all(9),
-          decoration: pw.BoxDecoration(
-            color: _tintAmber,
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-            border: pw.Border.all(color: _amber, width: 0.6),
-          ),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            t('CUSTOMER SCOPE', size: 8.8, weight: pw.FontWeight.bold, color: _orange),
-            pw.SizedBox(height: 5),
-            bullet('Provide shadow-free rooftop access, water & electricity during work.'),
-            bullet('Submit KYC documents, latest electricity bill & bank passbook copy.'),
-            bullet('Ensure roof waterproofing / civil readiness prior to installation.'),
-            bullet('Provide safe storage space for materials during installation.'),
-            bullet('Timely stage-wise payments as per the agreed payment schedule.'),
-          ]),
-        ),
-      ),
-    ]),
-  ]);
-
-  // =========================================================================
-  // PAGE 5: MONTH-WISE & YEAR-WISE GENERATION CHARTS + PAYMENT TERMS
-  // =========================================================================
-  final maxMonthKwh = q.monthly.fold<double>(1, (a, m) => math.max(a, math.max(m.solarKwh, m.usageKwh)));
-  final maxYearKwh = q.yearly.fold<double>(1, (a, y) => math.max(a, y.solarKwh));
-
-  addLetterheadPage(5, [
-    heading('8. MONTH-WISE & 25-YEAR ENERGY GENERATION ANALYSIS'),
-    pw.SizedBox(height: 6),
-    // Month-wise bar chart
-    pw.Container(
-      padding: const pw.EdgeInsets.fromLTRB(8, 7, 8, 6),
-      decoration: pw.BoxDecoration(
-        color: _light,
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-        border: pw.Border.all(color: _border, width: 0.6),
-      ),
-      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          t('Month-Wise Solar Generation vs Electricity Usage (kWh)', size: 8.4, weight: pw.FontWeight.bold, color: _navy),
-          t('Green = Solar  |  Amber = Usage', size: 7.4, color: _muted),
-        ]),
+        greenBar('COMMERCIAL PRICE SCHEDULE (INR)'),
         pw.SizedBox(height: 6),
-        pw.SizedBox(
-          height: 92,
-          child: pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.end,
+        priceTable,
+        if (isQuick) ...[
+          pw.SizedBox(height: 9),
+          greenBar('SCOPE OF WORK'),
+          pw.SizedBox(height: 5),
+          t('A. Handled by Gen Solar (Turnkey EPC)', size: 8.0, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 3),
+          for (final b in _kScopeGenSolar) dashBullet(b, size: 7.35, bottom: 2.0),
+          pw.SizedBox(height: 4),
+          t('B. Handled by Client', size: 8.0, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 3),
+          for (final b in _kScopeClient) dashBullet(b, size: 7.35, bottom: 2.0),
+        ],
+        if (!isQuick) ...[
+          pw.SizedBox(height: 9),
+          t('Important Pricing and PM Surya Ghar Subsidy Notes', size: 7.7, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 3.5),
+          dashBullet(
+            'PM Surya Ghar subsidy (residential DCR): Rs. 30,000 (1 kW), Rs. 60,000 (2 kW), Rs. 78,000 fixed (3 kW and above); RWA society: Rs. 18,000 per kW.',
+            size: 7.35,
+          ),
+          dashBullet(
+            'The subsidy is credited directly to the customer bank account by DBT after the DISCOM commissioning inspection.',
+            size: 7.35,
+          ),
+          pw.SizedBox(height: 7),
+          greenBar('TERMS & CONDITIONS'),
+          pw.SizedBox(height: 5),
+          for (final b in _kPage3TermsBullets) dotBullet(b, leftPad: 16, size: 7.35, bottom: 2.5),
+          pw.SizedBox(height: 3),
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(left: 4),
+            child: t(_kPage3BankLine, size: 7.25, weight: pw.FontWeight.bold, color: _ink, lineSpacing: 1.25),
+          ),
+          pw.SizedBox(height: 9),
+          greenBar('ANNEXURE A - SOLAR PV MODULES'),
+          kvGrid([
+            ['Manufacturer / make', 'WAAREE'],
+            ['Rated WP', '${p.panelWp} Wp ${p.moduleStandard} bifacial'],
+            ['Quantity', '${p.panelCount}'],
+            ['Product warranty', '12 years manufacturer warranty'],
+            ['Performance warranty', '30 years linear output (<=2% in year 1, <0.45% per year thereafter)'],
+          ], col1W: 152, padV: 3.0),
+        ],
+      ],
+    ),
+  );
+
+  // =========================================================================
+  // PAGE 4 & PAGE 5 — FULL 7-PAGE DPR ONLY (SKIPPED IN QUICK ESTIMATOR)
+  // =========================================================================
+  if (!isQuick) {
+    // PAGE 4 OF 7 — ANNEXURE B, ANNEXURE C & 14-ITEM BOM
+    addLetterheadPage(
+      4,
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          greenBar('ANNEXURE B - SOLAR INVERTER DETAILS'),
+          kvGrid([
+            ['Manufacturer / make', 'Polycab'],
+            ['Quantity', '1 unit'],
+            ['AC capacity rating', '$kwStr kW (${p.systemType})'],
+            ['Phase', p.phaseType],
+            ['Monitoring', 'Wi-Fi cloud monitoring app'],
+            ['Warranty', '8 years standard manufacturer warranty'],
+          ], col1W: 152, padV: 3.2),
+          pw.SizedBox(height: 5),
+
+          greenBar('ANNEXURE C - MODULE MOUNTING STRUCTURE (MMS)'),
+          kvGrid([
+            ['Structure type', 'Flat roof - regular (6x8 south-north elevated)'],
+            ['Orientation and tilt angle', 'True south facing, 15 degrees (site-adapted)'],
+            ['Wind speed resistance', 'Up to 150 kmph'],
+            ['Lower end clearance', '100 mm standard / 6 ft south - 8 ft north (elevated)'],
+            ['Material', 'Hot-dip galvanized iron (HDGI) structure'],
+            ['Structural warranty', '5 years warranty'],
+          ], col1W: 152, padV: 3.2),
+          pw.SizedBox(height: 5),
+
+          greenBar('BILL OF MATERIALS (BOM) - BALANCE OF SYSTEM'),
+          pw.SizedBox(height: 5),
+          t('The modules, the inverter and the mounting structure are described in Annexures A, B and C.', size: 7.45, color: _muted),
+          pw.SizedBox(height: 5),
+
+          pw.Table(
+            border: pw.TableBorder.all(color: _border, width: 0.45),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(30),
+              1: pw.FixedColumnWidth(92),
+              2: pw.FlexColumnWidth(),
+              3: pw.FixedColumnWidth(62),
+              4: pw.FixedColumnWidth(96),
+            },
             children: [
-              for (final m in q.monthly)
-                pw.Expanded(
-                  child: pw.Column(
-                    mainAxisAlignment: pw.MainAxisAlignment.end,
-                    children: [
-                      t('${m.solarKwh.round()}', size: 5.8, color: _navy),
-                      pw.SizedBox(height: 1),
-                      pw.Row(
-                        mainAxisAlignment: pw.MainAxisAlignment.center,
-                        crossAxisAlignment: pw.CrossAxisAlignment.end,
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: _green),
+                children: [
+                  for (final h in const ['S.No', 'Component', 'Specification', 'Make', 'Qty'])
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4.5, vertical: 3.5),
+                      child: t(h, size: 7.35, weight: pw.FontWeight.bold, color: PdfColors.white),
+                    ),
+                ],
+              ),
+              for (final b in q.bom)
+                pw.TableRow(
+                  children: [
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4.5, vertical: 2.8),
+                      child: t('${b.slNo}', size: 7.2, color: _slate),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4.5, vertical: 2.8),
+                      child: t(b.component, size: 7.2, color: _slate),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4.5, vertical: 2.8),
+                      child: t(b.specification, size: 7.2, color: _slate),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4.5, vertical: 2.8),
+                      child: t(b.make, size: 7.2, color: _slate),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4.5, vertical: 2.8),
+                      child: t(b.qty, size: 7.2, color: _slate),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    // PAGE 5 OF 7 — EXACT Raju_5 one kW.pdf (ESTIMATED ENERGY GENERATION + CHARTS + PAYMENT TERMS)
+    pw.Widget legendSwatch(PdfColor c, String label) => pw.Row(
+          mainAxisSize: pw.MainAxisSize.min,
+          children: [
+            pw.Container(width: 7.5, height: 7.5, color: c),
+            pw.SizedBox(width: 4),
+            t(label, size: 7.1, color: _muted),
+          ],
+        );
+
+    pw.Widget monthlyChart() {
+      final rawMax = q.monthly.fold<double>(250, (a, m) => math.max(a, math.max(m.usageKwh, m.solarKwh)));
+      final step = ((rawMax / 4 / 50).ceil() * 50).clamp(50, 1000000).toDouble();
+      final ceilMax = step * 4;
+      const chartH = 118.0;
+
+      return pw.Container(
+        decoration: pw.BoxDecoration(border: pw.Border.all(color: _border, width: 0.6)),
+        padding: const pw.EdgeInsets.fromLTRB(6, 8, 8, 6),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.SizedBox(
+              width: 30,
+              height: chartH + 14,
+              child: pw.Column(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  for (var i = 0; i <= 4; i++)
+                    t(groupIndian((ceilMax * (1 - i / 4)).round()), size: 6.4, color: _grayLabel),
+                  pw.SizedBox(height: 10),
+                ],
+              ),
+            ),
+            pw.SizedBox(width: 5),
+            pw.Expanded(
+              child: pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final m in q.monthly)
+                    pw.Expanded(
+                      child: pw.Column(
+                        mainAxisAlignment: pw.MainAxisAlignment.end,
                         children: [
-                          pw.Container(
-                            width: 8,
-                            height: math.max(4, (m.solarKwh / maxMonthKwh) * 66),
-                            color: _green,
+                          pw.SizedBox(
+                            height: chartH,
+                            child: pw.Row(
+                              mainAxisAlignment: pw.MainAxisAlignment.center,
+                              crossAxisAlignment: pw.CrossAxisAlignment.end,
+                              children: [
+                                pw.Container(
+                                  width: 10,
+                                  height: (m.usageKwh / ceilMax * chartH).clamp(2.0, chartH),
+                                  color: _barGrey,
+                                ),
+                                pw.SizedBox(width: 2),
+                                pw.Container(
+                                  width: 10,
+                                  height: (m.solarKwh / ceilMax * chartH).clamp(2.0, chartH),
+                                  color: _barGreen,
+                                ),
+                              ],
+                            ),
                           ),
-                          pw.SizedBox(width: 1.5),
-                          pw.Container(
-                            width: 8,
-                            height: math.max(4, (m.usageKwh / maxMonthKwh) * 66),
-                            color: _amber,
+                          pw.SizedBox(height: 3),
+                          t(m.label, size: 6.4, color: _muted),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    pw.Widget yearlyChart() {
+      final rawMax = q.yearly.fold<double>(1000, (a, y) => math.max(a, math.max(y.solarKwh, y.usageKwh)));
+      final step = ((rawMax / 4 / 500).ceil() * 500).clamp(500, 10000000).toDouble();
+      final ceilMax = step * 4;
+      const chartH = 118.0;
+
+      return pw.Container(
+        decoration: pw.BoxDecoration(border: pw.Border.all(color: _border, width: 0.6)),
+        padding: const pw.EdgeInsets.fromLTRB(6, 8, 8, 6),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.SizedBox(
+              width: 34,
+              height: chartH + 14,
+              child: pw.Column(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  for (var i = 0; i <= 4; i++)
+                    t(groupIndian((ceilMax * (1 - i / 4)).round()), size: 6.4, color: _grayLabel),
+                  pw.SizedBox(height: 10),
+                ],
+              ),
+            ),
+            pw.SizedBox(width: 5),
+            pw.Expanded(
+              child: pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final y in q.yearly)
+                    pw.Expanded(
+                      child: pw.Column(
+                        mainAxisAlignment: pw.MainAxisAlignment.end,
+                        children: [
+                          pw.SizedBox(
+                            height: chartH,
+                            child: pw.Row(
+                              mainAxisAlignment: pw.MainAxisAlignment.center,
+                              crossAxisAlignment: pw.CrossAxisAlignment.end,
+                              children: [
+                                pw.Container(
+                                  width: 5.2,
+                                  height: (y.solarKwh / ceilMax * chartH).clamp(2.0, chartH),
+                                  color: _barBlue,
+                                ),
+                                pw.SizedBox(width: 1.2),
+                                pw.Container(
+                                  width: 5.2,
+                                  height: (y.usageKwh / ceilMax * chartH).clamp(2.0, chartH),
+                                  color: _barAmber,
+                                ),
+                              ],
+                            ),
+                          ),
+                          pw.SizedBox(height: 3),
+                          t(
+                            (y.year == 1 || y.year % 5 == 0 || y.year == 25) ? 'Y${y.year}' : '',
+                            size: 6.2,
+                            color: _muted,
                           ),
                         ],
                       ),
-                      pw.SizedBox(height: 2),
-                      t(m.label, size: 6.5, weight: pw.FontWeight.bold, color: _slate),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ]),
-    ),
-    pw.SizedBox(height: 7),
-    // Year-wise 1 to 25 bar chart
-    pw.Container(
-      padding: const pw.EdgeInsets.fromLTRB(8, 7, 8, 6),
-      decoration: pw.BoxDecoration(
-        color: _light,
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-        border: pw.Border.all(color: _border, width: 0.6),
-      ),
-      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          t('Year-Wise Projected Solar Output (Year 1 to Year 25)', size: 8.4, weight: pw.FontWeight.bold, color: _navy),
-          t('Yr 1: ${groupIndian(q.yearly.first.solarKwh)} kWh  ->  Yr 25: ${groupIndian(q.yearly.last.solarKwh)} kWh', size: 7.4, color: _green, weight: pw.FontWeight.bold),
-        ]),
-        pw.SizedBox(height: 6),
-        pw.SizedBox(
-          height: 78,
-          child: pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.end,
-            children: [
-              for (final y in q.yearly)
-                pw.Expanded(
-                  child: pw.Column(
-                    mainAxisAlignment: pw.MainAxisAlignment.end,
-                    children: [
-                      pw.Container(
-                        width: 7.5,
-                        height: math.max(6, (y.solarKwh / maxYearKwh) * 58),
-                        color: y.year % 5 == 0 ? _orange : _navy,
-                      ),
-                      pw.SizedBox(height: 2),
-                      t('${y.year}', size: 5.8, color: _slate),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ]),
-    ),
-    pw.SizedBox(height: 8),
-    heading('9. PAYMENT TERMS & SCHEDULE (10% / 85% / 05%)', bg: _orange),
-    pw.SizedBox(height: 6),
-    if (payMemory != null) ...[
-      pw.Container(
-        height: 86,
-        alignment: pw.Alignment.center,
-        padding: const pw.EdgeInsets.all(3),
-        decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: _border, width: 0.5),
-          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-        ),
-        child: pw.Image(payMemory, fit: pw.BoxFit.contain),
-      ),
-      pw.SizedBox(height: 6),
-    ],
-    table(
-      ['Milestone', 'Stage Description', '%', 'Amount (INR)'],
-      [
-        for (final s in q.stages)
-          [s.stage, s.description, '${s.pct}%', inr(s.amount)],
-        ['Total Gross Payable', '100% Project Value (Central subsidy credited directly to customer)', '100%', inr(q.grossCost)],
-      ],
-      head: _navy,
-      size: 7.6,
-      cellPadV: 3.0,
-      widths: const {
-        0: pw.FlexColumnWidth(2.2),
-        1: pw.FlexColumnWidth(4.8),
-        2: pw.FlexColumnWidth(0.8),
-        3: pw.FlexColumnWidth(1.8),
-      },
-    ),
-  ]);
-
-  // =========================================================================
-  // PAGE 6: TERMS & CONDITIONS (DEDUPLICATED)
-  // =========================================================================
-  addLetterheadPage(6, [
-    heading('10. TERMS & CONDITIONS'),
-    pw.SizedBox(height: 8),
-    bullet('Quotation Validity: This techno-commercial quotation is valid for 15 days from the date of issue (${p.dateLabel}). Prices are subject to revision in case of changes in GST, government duties, or OEM module tariffs.'),
-    bullet('Subsidy Disbursal: PM Surya Ghar central subsidy (where applicable for Residential DCR on-grid systems) is disbursed directly by the Government of India into the beneficiary bank account post commissioning and inspection.'),
-    bullet('DISCOM & Net-Metering Fees: Standard net-metering application support is included; any additional statutory DISCOM fees, transformer augmentation, or load enhancement charges (if required) shall be borne by the customer at actuals.'),
-    bullet('Delivery & Installation Timeline: Material supply and complete mechanical/electrical installation will be completed within 15 to 25 working days from receipt of 10% advance, feasibility approval, and clear site handover.'),
-    bullet('Civil & Roof Readiness: Standard non-penetrating / anchor-fastened elevated GI structure is included. Any major roof civil modification, crane/scaffolding beyond standard 2-floor height, or extra cable run beyond 25 meters will be billed at actuals.'),
-    bullet('Generation Estimate Disclaimer: Solar energy generation figures are engineering estimates based on standard solar irradiance data and may vary with local weather, dust accumulation, shading, and grid uptime.'),
-    bullet('Force Majeure: Gensolar shall not be liable for delays caused by extreme weather, government policy changes, DISCOM portal downtime, or events beyond reasonable control.'),
-    bullet('Jurisdiction: All disputes arising out of this quotation or contract shall be subject to the exclusive jurisdiction of courts in Hyderabad, Telangana.'),
-    pw.SizedBox(height: 12),
-    heading('11. PAYMENT & BANKING INFORMATION', bg: _green),
-    pw.SizedBox(height: 6),
-    pw.Container(
-      padding: const pw.EdgeInsets.all(10),
-      decoration: pw.BoxDecoration(
-        color: _light,
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-        border: pw.Border.all(color: _border, width: 0.6),
-      ),
-      child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        kv('Beneficiary Name', kCompanyName, bold: true),
-        kv('Mode of Payment', 'NEFT / RTGS / IMPS / Cheque / UPI favouring Genesis Poweronics India Pvt. Ltd.'),
-        kv('Loan / EMI Assistance', 'Available through nationalized & private banks under JanSamarth / PM Surya Ghar portal.'),
-        kv('GST Compliance', 'Tax invoice will be issued as per applicable HSN & GST rules.'),
-      ]),
-    ),
-  ]);
-
-  // =========================================================================
-  // PAGE 7: SITE IMAGES (BEFORE / AFTER) + CONTACT & ACCEPTANCE
-  // =========================================================================
-  pw.Widget siteBox(String label, String caption) => pw.Expanded(
-        child: pw.Container(
-          height: 175,
-          padding: const pw.EdgeInsets.all(10),
-          decoration: pw.BoxDecoration(
-            color: _light,
-            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-            border: pw.Border.all(color: _border, width: 0.9),
-          ),
-          child: pw.Column(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: pw.CrossAxisAlignment.center,
-            children: [
-              pw.Container(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: pw.BoxDecoration(
-                  color: _navy,
-                  borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
-                ),
-                child: t(label, size: 8.4, weight: pw.FontWeight.bold, color: PdfColors.white),
+                    ),
+                ],
               ),
-              pw.Column(children: [
-                t('Site Photograph Area', size: 9.5, weight: pw.FontWeight.bold, color: _muted),
-                pw.SizedBox(height: 3),
-                t(caption, size: 7.8, color: _muted, align: pw.TextAlign.center),
-              ]),
-              t(p.sitePlace.isEmpty ? 'Project Site' : p.sitePlace, size: 7.8, color: _slate),
-            ],
-          ),
+            ),
+          ],
         ),
       );
+    }
 
-  addLetterheadPage(7, [
-    heading('12. SITE IMAGES & INSTALLATION VISUALIZATION'),
-    pw.SizedBox(height: 8),
-    pw.Row(children: [
-      siteBox('BEFORE INSTALLATION', 'Existing rooftop condition & shadow-free area captured during site survey'),
-      pw.SizedBox(width: 12),
-      siteBox('AFTER INSTALLATION', 'Completed solar array, elevated GI structure & neat AC/DC cable routing'),
-    ]),
-    pw.SizedBox(height: 14),
-    heading('13. DEDICATED PROJECT CONTACT', bg: _green),
-    pw.SizedBox(height: 6),
-    pw.Container(
-      padding: const pw.EdgeInsets.all(10),
-      decoration: pw.BoxDecoration(
-        color: _tintGreen,
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-        border: pw.Border.all(color: _green, width: 0.7),
-      ),
-      child: pw.Column(children: [
-        kv('Prepared By', preparedByLine, bold: true, color: _navy),
-        kv('Direct Contact Mobile', contactPhone, bold: true, color: _green),
-        kv('Company', kCompanyName),
-        kv('Proposal Reference & Date', '${p.quoteNumber.isEmpty ? 'GS-QUOTE' : p.quoteNumber}  |  ${p.dateLabel}'),
-      ]),
-    ),
-    pw.SizedBox(height: 14),
-    heading('14. CUSTOMER ACCEPTANCE & AUTHORIZATION'),
-    pw.SizedBox(height: 6),
-    t(
-      'We accept this techno-commercial quotation (${p.quoteNumber}) for ${q.title} at ${p.sitePlace.isEmpty ? 'the project site' : p.sitePlace} for a total gross value of ${inr(q.grossCost)} and authorize Genesis Poweronics India Private Limited (Gensolar) to proceed with engineering, supply, installation, and DISCOM net-metering.',
-      size: 8.4,
-      height: 1.6,
-    ),
-    pw.SizedBox(height: 16),
-    table(
-      ['FOR GENSOLAR (AUTHORIZED SIGNATORY)', 'CUSTOMER ACCEPTANCE'],
-      [
-        [
-          '\n\n\n$preparedByLine\nMobile: $contactPhone\nDate: ${p.dateLabel}',
-          '\n\n\n${p.customerName.isEmpty ? 'Customer Name' : p.customerName}${p.customerMobile.isEmpty ? '' : ' (${p.customerMobile})'}\nSignature & Date',
+    addLetterheadPage(
+      5,
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          t('Estimated Energy Generation', size: 9.4, color: _green),
+          pw.SizedBox(height: 5),
+          t('Key Energy Generation Estimates', size: 8.6, weight: pw.FontWeight.bold, color: _ink),
+          pw.SizedBox(height: 3),
+          t('The provided text gives the following estimates based on a generation factor:', size: 7.9, color: _slate),
+          pw.SizedBox(height: 3),
+          dotBullet('Average Daily Generation per KW: ~4 units (kWh)  (Plant Avg: ${fmt1(q.dailyGen)} kWh/day)', leftPad: 20, size: 7.8),
+          dotBullet('Average Monthly Generation per KW: ~120 units (kWh)  (Plant Avg: ${groupIndian(q.monthlyGen)} kWh/mo)', leftPad: 20, size: 7.8),
+          pw.SizedBox(height: 8),
+
+          t('Month-wise electricity usage vs. estimated solar generation (kWh)', size: 8.2, weight: pw.FontWeight.bold, color: _ink),
+          pw.SizedBox(height: 3),
+          pw.Row(children: [
+            legendSwatch(_barGrey, 'Grid usage (kWh)'),
+            pw.SizedBox(width: 16),
+            legendSwatch(_barGreen, 'Solar generation (kWh)'),
+          ]),
+          pw.SizedBox(height: 4),
+          monthlyChart(),
+          pw.SizedBox(height: 10),
+
+          t('Year-wise solar generation vs. annual grid usage (years 1-25)', size: 8.2, weight: pw.FontWeight.bold, color: _ink),
+          pw.SizedBox(height: 3),
+          pw.Row(children: [
+            legendSwatch(_barBlue, 'Solar generation (kWh)'),
+            pw.SizedBox(width: 16),
+            legendSwatch(_barAmber, 'Annual grid usage (kWh)'),
+          ]),
+          pw.SizedBox(height: 4),
+          yearlyChart(),
+          pw.SizedBox(height: 11),
+
+          greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE'),
+          pw.SizedBox(height: 6),
+          if (payMemory != null) ...[
+            pw.Center(child: pw.Image(payMemory, width: 495, height: 74, fit: pw.BoxFit.contain)),
+            pw.SizedBox(height: 5),
+          ],
+          pw.Center(
+            child: t(
+              'Note: Payments are to be made as per project milestones. Any additional civil or electrical work (if required) will be charged separately.',
+              size: 7.5,
+              color: _slate,
+              align: pw.TextAlign.center,
+            ),
+          ),
         ],
-      ],
-      size: 8.4,
-      cellPadV: 8,
-      widths: const {0: pw.FlexColumnWidth(1), 1: pw.FlexColumnWidth(1)},
-    ),
-  ]);
+      ),
+    );
+  }
+
+  if (isQuick) {
+    // =========================================================================
+    // PAGE 4 OF 4 (QUICK MODE) — TERMS & CONDITIONS + CLOSING + CONTACT & SIGN-OFF
+    // =========================================================================
+    addLetterheadPage(
+      4,
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          greenBar('TERMS & CONDITIONS'),
+          pw.SizedBox(height: 4),
+          t('Warranty Details', size: 7.8, color: _green),
+          pw.SizedBox(height: 2.5),
+          t('Solar PV Modules:', size: 7.7, color: _ink),
+          pw.SizedBox(height: 2.5),
+          for (final b in _kPage6ModuleSubs) dotBullet(b, leftPad: 20, size: 7.4, bottom: 1.8),
+          pw.SizedBox(height: 2),
+          for (final b in _kPage6TermsBullets) dotBullet(b, leftPad: 6, size: 7.4, bottom: 1.9),
+          pw.SizedBox(height: 2),
+          for (final b in _kPage7ClosingBullets) dotBullet(b, leftPad: 6, size: 7.45, bottom: 2.4),
+          pw.SizedBox(height: 7),
+          greenBar('CONTACT AND NEXT STEPS'),
+          kvGrid([
+            ['Project representative', repName],
+            ['Mobile number', repPhone],
+            ['Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'],
+          ], col1W: 152, padV: 4.0),
+          pw.SizedBox(height: 6),
+          pw.Table(
+            border: pw.TableBorder.all(color: _border, width: 0.45),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(152),
+              1: pw.FlexColumnWidth(),
+            },
+            children: [
+              for (final r in const [
+                ['For GENESIS POWERONICS INDIA PVT. LTD.', 'Authorized signatory - signature and stamp'],
+                ['Client acceptance and approval', 'Signature and date: ______________________'],
+              ])
+                pw.TableRow(
+                  children: [
+                    pw.Container(
+                      height: 40,
+                      color: _cellShade,
+                      alignment: pw.Alignment.centerLeft,
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 6),
+                      child: t(r[0], size: 7.7, weight: pw.FontWeight.bold, color: _ink),
+                    ),
+                    pw.Container(
+                      height: 40,
+                      color: PdfColors.white,
+                      alignment: pw.Alignment.centerLeft,
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 6),
+                      child: t(r[1], size: 7.7, color: _slate),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  } else {
+    // =========================================================================
+    // PAGE 6 OF 7 (FULL MODE) — SCOPE OF WORK & TERMS
+    // =========================================================================
+    addLetterheadPage(
+      6,
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          greenBar('SCOPE OF WORK'),
+          pw.SizedBox(height: 6),
+          t('A. Handled by Gen Solar (Turnkey EPC)', size: 8.0, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 3.5),
+          for (final b in _kScopeGenSolar) dashBullet(b, size: 7.35, bottom: 2.2),
+
+          pw.SizedBox(height: 5),
+          t('B. Handled by Client', size: 8.0, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 3.5),
+          for (final b in _kScopeClient) dashBullet(b, size: 7.35, bottom: 2.2),
+
+          pw.SizedBox(height: 8),
+          t('TERMS & CONDITIONS', size: 8.2, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 3),
+          t('Warranty Details', size: 7.8, color: _green),
+          pw.SizedBox(height: 3),
+          t('Solar PV Modules:', size: 7.7, color: _ink),
+          pw.SizedBox(height: 2.5),
+          for (final b in _kPage6ModuleSubs) dotBullet(b, leftPad: 20, size: 7.4, bottom: 1.8),
+          pw.SizedBox(height: 2),
+          for (final b in _kPage6TermsBullets) dotBullet(b, leftPad: 6, size: 7.4, bottom: 2.0),
+        ],
+      ),
+    );
+
+    // =========================================================================
+    // PAGE 7 OF 7 (FULL MODE) — CLOSING TERMS, SITE IMAGES, CONTACT & SIGN-OFF
+    // =========================================================================
+    addLetterheadPage(
+      7,
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          for (final b in _kPage7ClosingBullets) dotBullet(b, leftPad: 6, size: 7.85, bottom: 4.5),
+          pw.SizedBox(height: 10),
+          t('SITE IMAGES - BEFORE & AFTER', size: 8.2, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 8),
+          pw.Row(
+            children: [
+              pw.Expanded(
+                child: pw.Container(
+                  height: 150,
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: _border, width: 0.6)),
+                  alignment: pw.Alignment.bottomCenter,
+                  padding: const pw.EdgeInsets.only(bottom: 6),
+                  child: t('BEFORE INSTALLATION', size: 7.3, weight: pw.FontWeight.bold, color: _grayLabel),
+                ),
+              ),
+              pw.SizedBox(width: 14),
+              pw.Expanded(
+                child: pw.Container(
+                  height: 150,
+                  decoration: pw.BoxDecoration(border: pw.Border.all(color: _border, width: 0.6)),
+                  alignment: pw.Alignment.bottomCenter,
+                  padding: const pw.EdgeInsets.only(bottom: 6),
+                  child: t('AFTER INSTALLATION', size: 7.3, weight: pw.FontWeight.bold, color: _grayLabel),
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 7),
+          greenBar('CONTACT AND NEXT STEPS'),
+          kvGrid([
+            ['Project representative', repName],
+            ['Mobile number', repPhone],
+            ['Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'],
+          ], col1W: 152, padV: 4.5),
+          pw.SizedBox(height: 6),
+          pw.Table(
+            border: pw.TableBorder.all(color: _border, width: 0.45),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(152),
+              1: pw.FlexColumnWidth(),
+            },
+            children: [
+              for (final r in const [
+                ['For GENESIS POWERONICS INDIA PVT. LTD.', 'Authorized signatory - signature and stamp'],
+                ['Client acceptance and approval', 'Signature and date: ______________________'],
+              ])
+                pw.TableRow(
+                  children: [
+                    pw.Container(
+                      height: 44,
+                      color: _cellShade,
+                      alignment: pw.Alignment.centerLeft,
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 6),
+                      child: t(r[0], size: 7.7, weight: pw.FontWeight.bold, color: _ink),
+                    ),
+                    pw.Container(
+                      height: 44,
+                      color: PdfColors.white,
+                      alignment: pw.Alignment.centerLeft,
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 6),
+                      child: t(r[1], size: 7.7, color: _slate),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   return doc.save();
 }

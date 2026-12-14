@@ -39,7 +39,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
 
   double _d(TextEditingController c, double def) => double.tryParse(c.text.trim()) ?? def;
 
-  QuotationInput? _input() {
+  QuotationInput? _input({bool quickProposal = true}) {
     if (validateNumText(amount.text, min: 1, allowZero: false, required: true) != null ||
         validateNumText(tariff.text, min: 0.5, max: 50, allowZero: false, required: true) != null) {
       return null;
@@ -70,6 +70,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
       customerMobile: mobile.text.trim(),
       sitePlace: place.text.trim().isNotEmpty ? place.text.trim() : '',
       monthlyYield: monthlyYieldFor(s),
+      quickProposal: quickProposal,
     );
   }
 
@@ -183,7 +184,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
                   Row(children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: () => showQuotationSheet(context, s, _input()!),
+                        onPressed: () => showQuotationSheet(context, s, _input(quickProposal: true)!),
                         icon: const Icon(Icons.description_outlined, size: 20),
                         label: const Text('PDF / Word', style: TextStyle(fontWeight: FontWeight.w800)),
                         style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: C.orange, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
@@ -192,7 +193,7 @@ class _QuickEstimatePageState extends State<QuickEstimatePage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuotationPage(state: s, initial: _input()))),
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => QuotationPage(state: s, initial: _input(quickProposal: false)))),
                         icon: const Icon(Icons.tune, size: 20),
                         label: const Text('Full form', style: TextStyle(fontWeight: FontWeight.w800)),
                         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
