@@ -100,6 +100,45 @@ Widget _lockNote(String text) => Container(
       ]),
     );
 
+class _ReadOnlyProfileField extends StatefulWidget {
+  final String label;
+  final String value;
+  const _ReadOnlyProfileField({required this.label, required this.value});
+
+  @override
+  State<_ReadOnlyProfileField> createState() => _ReadOnlyProfileFieldState();
+}
+
+class _ReadOnlyProfileFieldState extends State<_ReadOnlyProfileField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: TextField(
+          controller: _controller,
+          readOnly: true,
+          decoration: InputDecoration(
+            labelText: widget.label,
+            border: const OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+      );
+}
+
 // =====================================================================================
 // Customer
 // =====================================================================================
@@ -130,12 +169,12 @@ class _CustomerProfileState extends State<_CustomerProfile> with SingleTickerPro
       _lockNote('These details are fixed. Contact Gensolar to change them.'),
       SectionCard(
         child: Column(children: [
-          InfoRow('Name', name),
-          InfoRow('Service number (USC)', _or(a?.usc.isNotEmpty == true ? a!.usc : p.serviceNo)),
-          InfoRow('Mobile', '+91 ${s.loginMobile}'),
-          InfoRow('PIN code', _or(a?.pin.isNotEmpty == true ? a!.pin : p.pin)),
-          InfoRow('Email', _or(a?.email.isNotEmpty == true ? a!.email : p.email)),
-          InfoRow('Address', _or(a?.address.isNotEmpty == true ? a!.address : p.address)),
+          _ReadOnlyProfileField(label: 'Name', value: name),
+          _ReadOnlyProfileField(label: 'Service number (USC)', value: _or(a?.usc.isNotEmpty == true ? a!.usc : p.serviceNo)),
+          _ReadOnlyProfileField(label: 'Mobile', value: '+91 ${s.loginMobile}'),
+          _ReadOnlyProfileField(label: 'PIN code', value: _or(a?.pin.isNotEmpty == true ? a!.pin : p.pin)),
+          _ReadOnlyProfileField(label: 'Email', value: _or(a?.email.isNotEmpty == true ? a!.email : p.email)),
+          _ReadOnlyProfileField(label: 'Address', value: _or(a?.address.isNotEmpty == true ? a!.address : p.address)),
         ]),
       ),
     ]);
@@ -304,51 +343,22 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
         ? s.emp.personalInfo.fullName
         : ((a?.name.isNotEmpty ?? false) ? a!.name : 'Employee');
 
-    final details = ListenableBuilder(
-      listenable: s.emp,
-      builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 18), children: [
-        SectionCard(
-          icon: Icons.person_outline,
-          title: 'Personal Information (Editable)',
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TextField(controller: fullNameCtrl, decoration: plainField().copyWith(labelText: 'Full Name')),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: TextField(controller: personalPhoneCtrl, keyboardType: TextInputType.phone, decoration: plainField().copyWith(labelText: 'Personal Phone'))),
-              const SizedBox(width: 10),
-              Expanded(child: TextField(controller: bloodCtrl, decoration: plainField().copyWith(labelText: 'Blood Group'))),
-            ]),
-            const SizedBox(height: 10),
-            TextField(controller: personalEmailCtrl, keyboardType: TextInputType.emailAddress, decoration: plainField().copyWith(labelText: 'Personal Email')),
-            const SizedBox(height: 10),
-            TextField(controller: personalAddrCtrl, maxLines: 2, decoration: plainField().copyWith(labelText: 'Personal Address')),
-            const SizedBox(height: 10),
-            TextField(controller: emergencyCtrl, decoration: plainField().copyWith(labelText: 'Emergency Contact')),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _savePersonal,
-              icon: const Icon(Icons.save_outlined, size: 18),
-              label: const Text('Save Personal Info', style: TextStyle(fontWeight: FontWeight.w800)),
-              style: FilledButton.styleFrom(backgroundColor: C.orange, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(46)),
-            ),
-          ]),
-        ),
-        SectionCard(
-          icon: Icons.badge_outlined,
-          title: 'Official Information',
-          child: Column(children: [
-            InfoRow('Company Mobile', '+91 ${s.loginMobile}'),
-            InfoRow('Designation', _or(a?.designation ?? '')),
-            InfoRow('Email', _or(a?.email ?? '')),
-            InfoRow('Employee ID', _or(a?.employeeId ?? '')),
-            InfoRow('Department', _or(a?.department ?? '')),
-            InfoRow('Branch / office', _or(a?.branch ?? '')),
-            InfoRow('Reporting to', _or(a?.reportingTo ?? '')),
-            InfoRow('Date of joining', _or(a?.joined ?? '')),
-          ]),
-        ),
-      ]),
-    );
+    final details = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 18), children: [
+      SectionCard(
+        icon: Icons.badge_outlined,
+        title: 'Official Information',
+        child: Column(children: [
+          InfoRow('Company Mobile', '+91 ${s.loginMobile}'),
+          InfoRow('Designation', _or(a?.designation ?? '')),
+          InfoRow('Email', _or(a?.email ?? '')),
+          InfoRow('Employee ID', _or(a?.employeeId ?? '')),
+          InfoRow('Department', _or(a?.department ?? '')),
+          InfoRow('Branch / office', _or(a?.branch ?? '')),
+          InfoRow('Reporting to', _or(a?.reportingTo ?? '')),
+          InfoRow('Date of joining', _or(a?.joined ?? '')),
+        ]),
+      ),
+    ]);
 
     final hier = ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 12), children: [
       Padding(
