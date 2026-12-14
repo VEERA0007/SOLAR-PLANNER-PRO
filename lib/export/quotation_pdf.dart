@@ -173,7 +173,7 @@ Future<Uint8List> buildQuotationPdf(
     double? lineSpacing,
   }) =>
       pw.Text(
-        asciiClean(s),
+        cleanText(s),
         textAlign: align,
         style: pw.TextStyle(
           font: font ?? (weight == pw.FontWeight.bold ? fBold : fReg),
@@ -364,7 +364,7 @@ Future<Uint8List> buildQuotationPdf(
   }
 
   final doc = pw.Document(
-    title: asciiClean('$projectName - ${isQuick ? 'Proposal' : 'DPR'}'),
+    title: cleanText('$projectName - ${isQuick ? 'Proposal' : 'DPR'}'),
     author: kCompanyName,
   );
 
@@ -594,7 +594,7 @@ Future<Uint8List> buildQuotationPdf(
   // ===========================================================================
   final priceRows = <(String, String, bool, bool)>[
     ('System Size', '$kwStr KW', false, false),
-    ('Basic system price (supply, installation and commissioning)', rs(q.baseCost), false, false),
+    ('Basic system price (supply, installation and commissioning)', rs(q.basicCost), false, false),
     ('Composite GST (${p.gstPercent.toStringAsFixed(1)}%)', '+ ${rs(q.gstAmount)}', false, false),
     ('Total contract value (inclusive of GST)', rs(q.grossCost), true, false),
     ('Less: PM Surya Ghar central subsidy (direct DBT to customer)', q.subsidy > 0 ? '- ${rs(q.subsidy)}' : 'Rs. 0 (Not Applicable)', false, false),

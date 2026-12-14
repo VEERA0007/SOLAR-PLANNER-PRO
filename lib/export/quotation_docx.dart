@@ -357,7 +357,7 @@ Uint8List buildQuotationDocx(
     const ['Description', 'Amount (INR)'],
     [
       ['System Size', '$kwStr KW'],
-      ['Basic system price (supply, installation and commissioning)', rs(q.baseCost)],
+      ['Basic system price (supply, installation and commissioning)', rs(q.basicCost)],
       ['Composite GST (${p.gstPercent.toStringAsFixed(1)}%)', '+ ${rs(q.gstAmount)}'],
       ['Total contract value (inclusive of GST)', rs(q.grossCost)],
       ['Less: PM Surya Ghar central subsidy (direct DBT to customer)', q.subsidy > 0 ? '- ${rs(q.subsidy)}' : 'Rs. 0 (Not Applicable)'],
