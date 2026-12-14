@@ -19,14 +19,15 @@ Future<Uint8List?> _tryAsset(String path) async {
 }
 
 /// Loads the bundled Gensolar letterhead and visual assets once per build.
-Future<({Uint8List header, Uint8List footer, Uint8List? coverBg, Uint8List? stepsImg, Uint8List? paymentTermsImg})>
+Future<({Uint8List header, Uint8List footer, Uint8List? coverBg, Uint8List? stepsImg, Uint8List? paymentTermsImg, Uint8List? stampImg})>
     loadLetterhead() async {
   final h = (await rootBundle.load('assets/images/gensolar-lh-header.png')).buffer.asUint8List();
   final f = (await rootBundle.load('assets/images/gensolar-lh-footer.png')).buffer.asUint8List();
   final cover = await _tryAsset('assets/images/gensolar-cover-bg.jpg');
   final steps = await _tryAsset('assets/images/gensolar-steps.jpg');
   final pay = await _tryAsset('assets/images/gensolar-payment-terms.jpg');
-  return (header: h, footer: f, coverBg: cover, stepsImg: steps, paymentTermsImg: pay);
+  final stamp = await _tryAsset('assets/images/gensolar-stamp.png');
+  return (header: h, footer: f, coverBg: cover, stepsImg: steps, paymentTermsImg: pay, stampImg: stamp);
 }
 
 Future<Uint8List> quotationPdfBytes(Quotation q) async {
@@ -38,6 +39,7 @@ Future<Uint8List> quotationPdfBytes(Quotation q) async {
     coverBg: lh.coverBg,
     stepsImg: lh.stepsImg,
     paymentTermsImg: lh.paymentTermsImg,
+    stampImg: lh.stampImg,
   );
 }
 

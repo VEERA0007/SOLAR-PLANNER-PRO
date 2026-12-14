@@ -21,7 +21,7 @@ const _cellShade = PdfColor.fromInt(0xFFF4F7F9);
 const _zebra = PdfColor.fromInt(0xFFF8FAFC);
 const _bankFill = PdfColor.fromInt(0xFFF0FDF4);
 const _coverBgMask = PdfColor.fromInt(0xFFF7F8F9);
-const _stampInk = PdfColor.fromInt(0xFF164E96);
+const _stampInk = PdfColor.fromInt(0xFF1E3A8A);
 const _sigInk = PdfColor.fromInt(0xFF0F2D6B);
 const _barGrey = PdfColor.fromInt(0xFF94A3B8);
 const _barGreen = PdfColor.fromInt(0xFF16A34A);
@@ -117,6 +117,7 @@ Future<Uint8List> buildQuotationPdf(
   Uint8List? coverBg,
   Uint8List? stepsImg,
   Uint8List? paymentTermsImg,
+  Uint8List? stampImg,
 }) async {
   final p = q.i;
   final isQuick = p.quickProposal;
@@ -126,6 +127,7 @@ Future<Uint8List> buildQuotationPdf(
   final coverMemory = (coverBg != null && coverBg.isNotEmpty) ? pw.MemoryImage(coverBg) : null;
   final stepsMemory = (stepsImg != null && stepsImg.isNotEmpty) ? pw.MemoryImage(stepsImg) : null;
   final payMemory = (paymentTermsImg != null && paymentTermsImg.isNotEmpty) ? pw.MemoryImage(paymentTermsImg) : null;
+  final stampMemory = (stampImg != null && stampImg.isNotEmpty) ? pw.MemoryImage(stampImg) : null;
   final siteBeforeImg = _decodeB64Img(p.siteBeforeB64);
   final siteAfterImg = _decodeB64Img(p.siteAfterB64);
 
@@ -238,52 +240,56 @@ Future<Uint8List> buildQuotationPdf(
         ),
       );
 
-  /// Official circular GENSOLAR corporate seal drawn cleanly in PDF vector widgets.
-  pw.Widget gensolarStampWidget({double size = 66}) => pw.Transform.rotate(
-        angle: -0.10,
+  /// Official old-blue circular GENESIS POWERONICS / GENSOLAR corporate rubber stamp.
+  pw.Widget gensolarStampWidget({double size = 78}) {
+    if (stampMemory != null) {
+      return pw.SizedBox(
+        width: size,
+        height: size,
+        child: pw.Image(stampMemory, fit: pw.BoxFit.contain),
+      );
+    }
+    return pw.Transform.rotate(
+      angle: -0.12,
+      child: pw.Container(
+        width: size,
+        height: size,
+        decoration: pw.BoxDecoration(
+          shape: pw.BoxShape.circle,
+          border: pw.Border.all(color: _stampInk, width: 2.0),
+        ),
+        padding: const pw.EdgeInsets.all(2.4),
         child: pw.Container(
-          width: size,
-          height: size,
           decoration: pw.BoxDecoration(
             shape: pw.BoxShape.circle,
-            border: pw.Border.all(color: _stampInk, width: 1.8),
+            border: pw.Border.all(color: _stampInk, width: 0.8),
           ),
-          padding: const pw.EdgeInsets.all(2.4),
-          child: pw.Container(
-            decoration: pw.BoxDecoration(
-              shape: pw.BoxShape.circle,
-              border: pw.Border.all(color: _stampInk, width: 0.75),
-            ),
-            padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-            child: pw.Column(
-              mainAxisAlignment: pw.MainAxisAlignment.center,
-              children: [
-                t('GENESIS POWERONICS', size: 4.5, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
-                t('INDIA PVT. LTD.', size: 4.3, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
-                pw.SizedBox(height: 2.5),
-                pw.Container(
-                  width: size - 14,
-                  padding: const pw.EdgeInsets.symmetric(vertical: 2.2),
-                  decoration: const pw.BoxDecoration(
-                    border: pw.Border(
-                      top: pw.BorderSide(color: _stampInk, width: 0.8),
-                      bottom: pw.BorderSide(color: _stampInk, width: 0.8),
-                    ),
-                  ),
-                  child: pw.Column(
-                    children: [
-                      t('GENSOLAR', size: 8.6, weight: pw.FontWeight.bold, color: _green, align: pw.TextAlign.center),
-                      t('AUTHORIZED SEAL', size: 4.0, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
-                    ],
+          padding: const pw.EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+          child: pw.Column(
+            mainAxisAlignment: pw.MainAxisAlignment.center,
+            children: [
+              t('GENESIS POWERONICS', size: 4.6, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
+              t('HYDERABAD', size: 4.0, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
+              pw.SizedBox(height: 2.5),
+              pw.Container(
+                width: size - 14,
+                padding: const pw.EdgeInsets.symmetric(vertical: 2.8),
+                decoration: const pw.BoxDecoration(
+                  border: pw.Border(
+                    top: pw.BorderSide(color: _stampInk, width: 0.9),
+                    bottom: pw.BorderSide(color: _stampInk, width: 0.9),
                   ),
                 ),
-                pw.SizedBox(height: 2.5),
-                t('* HYDERABAD *', size: 4.6, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
-              ],
-            ),
+                child: t('GENSOLAR', size: 9.2, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
+              ),
+              pw.SizedBox(height: 2.5),
+              t('INDIA PVT. LTD.', size: 4.3, weight: pw.FontWeight.bold, color: _stampInk, align: pw.TextAlign.center),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 
   /// 2-row Signature Table with GENSOLAR Stamp + Logged-in Person Name in Signature Format.
   pw.Widget signatureBlock({double companyH = 82, double clientH = 56}) {
@@ -327,7 +333,7 @@ Future<Uint8List> buildQuotationPdf(
                     ),
                   ),
                   pw.SizedBox(width: 8),
-                  gensolarStampWidget(size: math.min(68, companyH - 10)),
+                  gensolarStampWidget(size: math.min(84, companyH - 10)),
                 ],
               ),
             ),
@@ -703,32 +709,33 @@ Future<Uint8List> buildQuotationPdf(
     ),
   );
 
-  // Shared builder for Scope of Work + Terms & Conditions Warranty page (Page 4 in Quick, Page 6 in Full)
+  // Shared builder for Scope of Work + ALL Terms & Conditions (including all 4 closing points) on Page 4 (Quick) / Page 6 (Full)
   void addScopeAndTermsPage(int pageNum) {
     addLetterheadPage(
       pageNum,
       pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          greenBar('SCOPE OF WORK'),
-          pw.SizedBox(height: 6),
-          t('A. Handled by Gen Solar (Turnkey EPC)', size: 8.5, weight: pw.FontWeight.bold, color: _green),
+          greenBar('SCOPE OF WORK', padV: 3.6),
           pw.SizedBox(height: 4),
-          for (final b in _kScopeGenSolar) dashBullet(b, size: 7.9, bottom: 2.9, lineSpacing: 1.4),
-          pw.SizedBox(height: 6),
-          t('B. Handled by Client', size: 8.5, weight: pw.FontWeight.bold, color: _green),
-          pw.SizedBox(height: 4),
-          for (final b in _kScopeClient) dashBullet(b, size: 7.9, bottom: 2.9, lineSpacing: 1.4),
-          pw.SizedBox(height: 7),
-          greenBar('TERMS & CONDITIONS'),
-          pw.SizedBox(height: 5),
-          t('Warranty Details', size: 8.1, weight: pw.FontWeight.bold, color: _green),
+          t('A. Handled by Gen Solar (Turnkey EPC)', size: 8.1, weight: pw.FontWeight.bold, color: _green),
           pw.SizedBox(height: 3),
-          t('Solar PV Modules:', size: 7.9, weight: pw.FontWeight.bold, color: _ink),
-          pw.SizedBox(height: 2.5),
-          for (final b in _kPage6ModuleSubs) dotBullet(b, leftPad: 20, size: 7.8, bottom: 2.4),
-          pw.SizedBox(height: 2.5),
-          for (final b in _kPage6TermsBullets) dotBullet(b, leftPad: 6, size: 7.8, bottom: 2.5, lineSpacing: 1.35),
+          for (final b in _kScopeGenSolar) dashBullet(b, size: 7.35, bottom: 1.9, lineSpacing: 1.15),
+          pw.SizedBox(height: 4),
+          t('B. Handled by Client', size: 8.1, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 3),
+          for (final b in _kScopeClient) dashBullet(b, size: 7.35, bottom: 1.9, lineSpacing: 1.15),
+          pw.SizedBox(height: 5),
+          greenBar('TERMS & CONDITIONS', padV: 3.6),
+          pw.SizedBox(height: 4),
+          t('Warranty Details', size: 7.8, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 2),
+          t('Solar PV Modules:', size: 7.45, weight: pw.FontWeight.bold, color: _ink),
+          pw.SizedBox(height: 2),
+          for (final b in _kPage6ModuleSubs) dotBullet(b, leftPad: 18, size: 7.3, bottom: 1.8),
+          pw.SizedBox(height: 1.5),
+          for (final b in _kPage6TermsBullets) dotBullet(b, leftPad: 6, size: 7.3, bottom: 1.85, lineSpacing: 1.15),
+          for (final b in _kPage7ClosingBullets) dotBullet(b, leftPad: 6, size: 7.3, bottom: 1.85, lineSpacing: 1.15),
         ],
       ),
     );
@@ -736,43 +743,41 @@ Future<Uint8List> buildQuotationPdf(
 
   if (isQuick) {
     // =========================================================================
-    // QUICK MODE PAGE 4 OF 5 — SCOPE OF WORK + TERMS & CONDITIONS
+    // QUICK MODE PAGE 4 OF 5 — SCOPE OF WORK + ALL TERMS & CONDITIONS
     // =========================================================================
     addScopeAndTermsPage(4);
 
     // =========================================================================
-    // QUICK MODE PAGE 5 OF 5 — CLOSING + PAYMENT TERMS + CONTACT & STAMP/SIGN (NO SITE IMAGES)
+    // QUICK MODE PAGE 5 OF 5 — PAYMENT TERMS + CONTACT & STAMP/SIGN (REALIGNED ZERO GAP)
     // =========================================================================
     addLetterheadPage(
       5,
       pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          for (final b in _kPage7ClosingBullets) dotBullet(b, leftPad: 6, size: 8.4, bottom: 6.5, lineSpacing: 1.7),
-          pw.SizedBox(height: 12),
-          greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE', padV: 4.5),
-          pw.SizedBox(height: 10),
+          greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE', padV: 5.0),
+          pw.SizedBox(height: 16),
           if (payMemory != null) ...[
-            pw.Center(child: pw.Image(payMemory, width: 495, height: 92, fit: pw.BoxFit.contain)),
-            pw.SizedBox(height: 8),
+            pw.Center(child: pw.Image(payMemory, width: 500, height: 118, fit: pw.BoxFit.contain)),
+            pw.SizedBox(height: 10),
           ],
           pw.Center(
             child: t(
               'Note: Payments are to be made as per project milestones. Any additional civil or electrical work (if required) will be charged separately.',
-              size: 8.1,
+              size: 8.4,
               color: _slate,
               align: pw.TextAlign.center,
             ),
           ),
-          pw.SizedBox(height: 18),
-          greenBar('CONTACT AND NEXT STEPS', padV: 4.5),
+          pw.SizedBox(height: 28),
+          greenBar('CONTACT AND NEXT STEPS', padV: 5.0),
           kvGrid([
             ['Project representative', repName],
             ['Mobile number', repPhone],
             ['Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'],
-          ], col1W: 156, padV: 6.0, fontSize: 8.3),
-          pw.SizedBox(height: 16),
-          signatureBlock(companyH: 94, clientH: 64),
+          ], col1W: 156, padV: 8.5, fontSize: 8.5),
+          pw.SizedBox(height: 28),
+          signatureBlock(companyH: 118, clientH: 78),
         ],
       ),
     );
@@ -1051,11 +1056,11 @@ Future<Uint8List> buildQuotationPdf(
     addScopeAndTermsPage(6);
 
     // =========================================================================
-    // FULL MODE PAGE 7 OF 7 — CLOSING TERMS, SITE/MAP IMAGES, CONTACT & STAMP/SIGN
+    // FULL MODE PAGE 7 OF 7 — SITE/MAP IMAGES, CONTACT & STAMP/SIGN (REALIGNED ZERO GAP)
     // =========================================================================
     pw.Widget siteFrame(String caption, pw.MemoryImage? img, String placeholder) => pw.Expanded(
           child: pw.Container(
-            height: 204,
+            height: 296,
             decoration: pw.BoxDecoration(
               color: _zebra,
               border: pw.Border.all(color: _borderDark, width: 0.7),
@@ -1064,22 +1069,22 @@ Future<Uint8List> buildQuotationPdf(
               children: [
                 pw.Expanded(
                   child: pw.Padding(
-                    padding: const pw.EdgeInsets.all(5),
+                    padding: const pw.EdgeInsets.all(6),
                     child: img != null
                         ? pw.Center(child: pw.Image(img, fit: pw.BoxFit.contain))
                         : pw.Center(
-                            child: t(placeholder, size: 7.5, color: _grayLabel, align: pw.TextAlign.center),
+                            child: t(placeholder, size: 7.8, color: _grayLabel, align: pw.TextAlign.center),
                           ),
                   ),
                 ),
                 pw.Container(
                   width: double.infinity,
-                  padding: const pw.EdgeInsets.symmetric(vertical: 5),
+                  padding: const pw.EdgeInsets.symmetric(vertical: 6),
                   decoration: const pw.BoxDecoration(
                     color: _cellShade,
                     border: pw.Border(top: pw.BorderSide(color: _border, width: 0.6)),
                   ),
-                  child: t(caption, size: 7.3, weight: pw.FontWeight.bold, color: _slate, align: pw.TextAlign.center),
+                  child: t(caption, size: 7.6, weight: pw.FontWeight.bold, color: _slate, align: pw.TextAlign.center),
                 ),
               ],
             ),
@@ -1091,10 +1096,8 @@ Future<Uint8List> buildQuotationPdf(
       pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          for (final b in _kPage7ClosingBullets) dotBullet(b, leftPad: 6, size: 8.2, bottom: 4.8, lineSpacing: 1.5),
-          pw.SizedBox(height: 8),
-          greenBar('SITE IMAGES - BEFORE & AFTER'),
-          pw.SizedBox(height: 8),
+          greenBar('SITE IMAGES - BEFORE & AFTER', padV: 5.0),
+          pw.SizedBox(height: 12),
           pw.Row(
             children: [
               siteFrame('BEFORE INSTALLATION (SITE / ROOF)', siteBeforeImg, 'Select Site Photo from Gallery'),
@@ -1102,15 +1105,15 @@ Future<Uint8List> buildQuotationPdf(
               siteFrame('AFTER INSTALLATION (PLANT / MAP LAYOUT)', siteAfterImg, 'Select Plant Photo or Roof Map'),
             ],
           ),
-          pw.SizedBox(height: 11),
-          greenBar('CONTACT AND NEXT STEPS'),
+          pw.SizedBox(height: 18),
+          greenBar('CONTACT AND NEXT STEPS', padV: 5.0),
           kvGrid([
             ['Project representative', repName],
             ['Mobile number', repPhone],
             ['Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'],
-          ], col1W: 156, padV: 5.0, fontSize: 8.1),
-          pw.SizedBox(height: 10),
-          signatureBlock(companyH: 88, clientH: 58),
+          ], col1W: 156, padV: 7.5, fontSize: 8.4),
+          pw.SizedBox(height: 18),
+          signatureBlock(companyH: 112, clientH: 74),
         ],
       ),
     );

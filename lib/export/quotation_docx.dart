@@ -15,7 +15,7 @@ const _cellShade = 'F4F7F9';
 const _zebra = 'F8FAFC';
 const _bankFill = 'F0FDF4';
 const _sigInk = '0F2D6B';
-const _stampInk = '164E96';
+const _stampInk = '1E3A8A';
 const int _textWidth = 10178; // A4 width 11906 minus two 864 margins (twips)
 
 const _ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
@@ -475,15 +475,15 @@ Uint8List buildQuotationDocx(
   for (final b in _kPage6TermsBullets) {
     body.write(_bullet(b, left: 260, size: 15));
   }
+  for (final b in _kPage7ClosingBullets) {
+    body.write(_bullet(b, left: 260, size: 15));
+  }
 
   // =========================================================================
-  // PAGE 5 (QUICK) / PAGE 7 (FULL) — CLOSING + (PAYMENT TERMS in Quick | SITE IMAGES in Full) + CONTACT & STAMP/SIGN
+  // PAGE 5 (QUICK) / PAGE 7 (FULL) — (PAYMENT TERMS in Quick | SITE IMAGES in Full) + CONTACT & STAMP/SIGN
   // =========================================================================
-  for (var idx = 0; idx < _kPage7ClosingBullets.length; idx++) {
-    body.write(_bullet(_kPage7ClosingBullets[idx], left: 260, size: 16, pageBreakBefore: idx == 0));
-  }
   if (isQuick) {
-    body.write(_greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE'));
+    body.write(_greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE', pageBreakBefore: true));
     body.write(_table(
       const ['Milestone', 'Payment %', 'Amount (INR)'],
       [for (final st in q.stages) ['${st.stage} - ${st.description}', '${st.pct}%', rs(st.amount)]],
@@ -493,7 +493,7 @@ Uint8List buildQuotationDocx(
     ));
     body.write(_para('Note: Payments are to be made as per project milestones. Any additional civil or electrical work (if required) will be charged separately.', size: 14, align: 'center', before: 50, after: 60));
   } else {
-    body.write(_greenBar('SITE IMAGES - BEFORE & AFTER'));
+    body.write(_greenBar('SITE IMAGES - BEFORE & AFTER', pageBreakBefore: true));
     body.write(_table(
       const ['BEFORE INSTALLATION (SITE / ROOF)', 'AFTER INSTALLATION (PLANT / MAP LAYOUT)'],
       const [
