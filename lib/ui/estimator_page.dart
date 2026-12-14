@@ -1833,7 +1833,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
             catTile('residential', 'Residential', dcr ? 'Govt Subsidy' : 'Open Capex', () {
               s.prefs.category = 'domestic';
               s.savePrefs();
-              final nextRate = s.st.cat('domestic').marginal(_units > 0 ? _units : 300.0);
+              final nextRate = s.st.cat('domestic').marginal(u > 0 ? u : 300.0);
               setState(() {
                 category = 'residential';
                 tariffOverride.text = nextRate.toStringAsFixed(2);
@@ -1843,7 +1843,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
             catTile('commercial', 'Commercial', dcr ? 'ALMM Spec' : 'Lower Cost', () {
               s.prefs.category = 'commercial';
               s.savePrefs();
-              final nextRate = s.st.cat('commercial').marginal(_units > 0 ? _units : 300.0);
+              final nextRate = s.st.cat('commercial').marginal(u > 0 ? u : 300.0);
               setState(() {
                 category = 'commercial';
                 tariffOverride.text = nextRate.toStringAsFixed(2);
@@ -1853,7 +1853,7 @@ class _EstimatorPageState extends State<EstimatorPage> {
             catTile('agricultural', 'Agricultural', dcr ? 'PM-KUSUM' : 'Captive', () {
               s.prefs.category = 'agricultural';
               s.savePrefs();
-              final nextRate = s.st.cat('agricultural').marginal(_units > 0 ? _units : 300.0);
+              final nextRate = s.st.cat('agricultural').marginal(u > 0 ? u : 300.0);
               setState(() {
                 category = 'agricultural';
                 tariffOverride.text = nextRate.toStringAsFixed(2);
