@@ -137,7 +137,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
         Panel(
           radius: 22,
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-          onTap: () => _go(AttendancePage(state: s)),
+          onTap: () => _go(EmpAttendancePage(state: s)),
           child: Row(children: [
             Container(
               width: 42,
@@ -186,7 +186,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
                 title: 'Attendance',
                 sub: 'Leaves · Tour bills',
                 stat: open != null ? 'In ${clockText(open.inMs)}' : '${emp.leaves.where((l) => l.status == 'Pending').length} leave pending',
-                onTap: () => _go(AttendancePage(state: s)),
+                onTap: () => _go(EmpAttendancePage(state: s)),
               ),
             if (s.account?.hasModule('leads') ?? true)
               _Tool(
