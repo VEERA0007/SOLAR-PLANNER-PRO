@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generates the native platform folders and applies SOLAR PLANNER PRO patches.
-# Usage: tools/scaffold.sh android,ios,windows,web
+# Usage: tools/scaffold.sh android,ios,windows,macos,linux,web
 set -euo pipefail
 
 PLATFORMS="${1:-android}"
@@ -39,6 +39,8 @@ extra = """
     </queries>"""
 if 'android.permission.ACCESS_COARSE_LOCATION' not in s:
     s = re.sub(r'(<manifest[^>]*>)', lambda m: m.group(1) + extra, s, count=1)
+if 'usesCleartextTraffic' not in s:
+    s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
 open(p, 'w', encoding='utf-8').write(s)
 
 # ---- distinct applicationId so Solar Planner & Solar Planner Pro install side-by-side ----
@@ -124,7 +126,6 @@ fi
 if [[ "$PLATFORMS" == *windows* ]]; then
 python3 - <<'PYWIN'
 import os, re
-
 p = 'windows/runner/main.cpp'
 if os.path.exists(p):
     s = open(p, encoding='utf-8').read()
@@ -134,7 +135,6 @@ if os.path.exists(p):
         s = s.replace(anchor, anchor + '\n  // Open full screen: the app fills the whole desktop window.\n  ::ShowWindow(window.GetHandle(), SW_MAXIMIZE);', 1)
     open(p, 'w', encoding='utf-8').write(s)
     print('windows main.cpp patched for Solar Planner Pro')
-
 rc = 'windows/runner/Runner.rc'
 if os.path.exists(rc):
     r = open(rc, encoding='utf-8').read()
@@ -146,17 +146,95 @@ if os.path.exists(rc):
 PYWIN
 fi
 
+if [[ "$PLATFORMS" == *linux* ]]; then
+python3 - <<'PYLINUX'
+import os, re
+cmake = 'linux/CMakeLists.txt'
+if os.path.exists(cmake):
+    s = open(cmake, encoding='utf-8').read()
+    s = re.sub(r'set\(BINARY_NAME\s+"[^"]*"\)', 'set(BINARY_NAME "solar_planner_pro")', s)
+    s = re.sub(r'set\(APPLICATION_ID\s+"[^"]*"\)', 'set(APPLICATION_ID "com.gensolar.solar_planner_pro")', s)
+    open(cmake, 'w', encoding='utf-8').write(s)
+    print('linux CMakeLists.txt patched for Solar Planner Pro')
+app_cc = 'linux/runner/my_application.cc'
+if os.path.exists(app_cc):
+    s = open(app_cc, encoding='utf-8').read()
+    s = s.replace('"solar_plant"', '"Solar Planner Pro"')
+    s = s.replace('gtk_window_set_default_size(window, 1280, 720);', 'gtk_window_set_default_size(window, 1280, 800);')
+    open(app_cc, 'w', encoding='utf-8').write(s)
+    print('linux my_application.cc patched for Solar Planner Pro')
+PYLINUX
+fi
+
+if [[ "$PLATFORMS" == *macos* ]]; then
+python3 - <<'PYMAC'
+import os, re
+xcc = 'macos/Runner/Configs/AppInfo.xcconfig'
+if os.path.exists(xcc):
+    s = open(xcc, encoding='utf-8').read()
+    s = re.sub(r'PRODUCT_NAME\s*=.*', 'PRODUCT_NAME = Solar Planner Pro', s)
+    s = re.sub(r'PRODUCT_BUNDLE_IDENTIFIER\s*=.*', 'PRODUCT_BUNDLE_IDENTIFIER = com.gensolar.solarPlannerPro', s)
+    open(xcc, 'w', encoding='utf-8').write(s)
+    print('macos AppInfo.xcconfig patched for Solar Planner Pro')
+
+plist = 'macos/Runner/Info.plist'
+if os.path.exists(plist):
+    s = open(plist, encoding='utf-8').read()
+    keys = {
+        'NSLocationWhenInUseUsageDescription': 'Your location is used for office check-in, the live position on the rooftop map and local sun data.',
+        'NSCameraUsageDescription': 'The camera takes the live photo for field check-in and rooftop site surveys.',
+        'NSPhotoLibraryUsageDescription': 'Choose and cache photos for offline and online sync.',
+    }
+    add = ''
+    for k, v in keys.items():
+        if k not in s:
+            add += '\t<key>%s</key>\n\t<string>%s</string>\n' % (k, v)
+    if 'NSAppTransportSecurity' not in s:
+        add += '\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSAllowsLocalNetworking</key>\n\t\t<true/>\n\t\t<key>NSAllowsArbitraryLoads</key>\n\t\t<true/>\n\t</dict>\n'
+    if add:
+        s = s.replace('</dict>\n</plist>', add + '</dict>\n</plist>')
+    open(plist, 'w', encoding='utf-8').write(s)
+
+for ent in ('macos/Runner/DebugProfile.entitlements', 'macos/Runner/Release.entitlements'):
+    if not os.path.exists(ent):
+        continue
+    e = open(ent, encoding='utf-8').read()
+    ent_add = ''
+    for k in (
+        'com.apple.security.network.client',
+        'com.apple.security.files.user-selected.read-write',
+        'com.apple.security.personal-information.location',
+    ):
+        if k not in e:
+            ent_add += '\t<key>%s</key>\n\t<true/>\n' % k
+    if ent_add:
+        e = e.replace('</dict>\n</plist>', ent_add + '</dict>\n</plist>')
+        open(ent, 'w', encoding='utf-8').write(e)
+
+pod = 'macos/Podfile'
+if os.path.exists(pod):
+    p = open(pod, encoding='utf-8').read()
+    p = re.sub(r"platform\s*:osx,\s*'[^']*'", "platform :osx, '11.0'", p)
+    open(pod, 'w', encoding='utf-8').write(p)
+
+pbx = 'macos/Runner.xcodeproj/project.pbxproj'
+if os.path.exists(pbx):
+    px = open(pbx, encoding='utf-8').read()
+    px = re.sub(r'MACOSX_DEPLOYMENT_TARGET\s*=\s*10\.\d+;', 'MACOSX_DEPLOYMENT_TARGET = 11.0;', px)
+    open(pbx, 'w', encoding='utf-8').write(px)
+print('macos patched for Solar Planner Pro')
+PYMAC
+fi
+
 if [[ "$PLATFORMS" == *web* ]]; then
 python3 - <<'PYWEB'
 import os, re, json
-
 idx = 'web/index.html'
 if os.path.exists(idx):
     s = open(idx, encoding='utf-8').read()
     s = re.sub(r'<title>[^<]*</title>', '<title>Solar Planner Pro</title>', s, count=1)
     s = re.sub(r'apple-mobile-web-app-title" content="[^"]*"', 'apple-mobile-web-app-title" content="Solar Planner Pro"', s)
     open(idx, 'w', encoding='utf-8').write(s)
-
 mf = 'web/manifest.json'
 if os.path.exists(mf):
     try:
@@ -173,23 +251,39 @@ fi
 
 if [[ "$PLATFORMS" == *ios* ]]; then
 python3 - <<'PYIOS'
-import re
+import os, re
 p = 'ios/Runner/Info.plist'
-s = open(p, encoding='utf-8').read()
-s = re.sub(r'(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)', r'\1Solar Planner Pro\2', s)
-keys = {
-    'NSLocationWhenInUseUsageDescription': 'Your location is used for office check-in, the live position on the rooftop map and local sun data.',
-    'NSCameraUsageDescription': 'The camera takes the live photo for field check-in and the employee profile picture.',
-    'NSPhotoLibraryUsageDescription': 'Choose and cache photos for offline and online sync.',
-    'NSPhotoLibraryAddUsageDescription': 'Save cached photos and quotations safely on your device.',
-}
-add = ''
-for k, v in keys.items():
-    if k not in s:
-        add += '\t<key>%s</key>\n\t<string>%s</string>\n' % (k, v)
-if add:
-    s = s.replace('</dict>\n</plist>', add + '</dict>\n</plist>')
-open(p, 'w', encoding='utf-8').write(s)
+if os.path.exists(p):
+    s = open(p, encoding='utf-8').read()
+    s = re.sub(r'(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)', r'\1Solar Planner Pro\2', s)
+    keys = {
+        'NSLocationWhenInUseUsageDescription': 'Your location is used for office check-in, the live position on the rooftop map and local sun data.',
+        'NSCameraUsageDescription': 'The camera takes the live photo for field check-in and the employee profile picture.',
+        'NSPhotoLibraryUsageDescription': 'Choose and cache photos for offline and online sync.',
+        'NSPhotoLibraryAddUsageDescription': 'Save cached photos and quotations safely on your device.',
+    }
+    add = ''
+    for k, v in keys.items():
+        if k not in s:
+            add += '\t<key>%s</key>\n\t<string>%s</string>\n' % (k, v)
+    if 'NSAppTransportSecurity' not in s:
+        add += '\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSAllowsLocalNetworking</key>\n\t\t<true/>\n\t\t<key>NSAllowsArbitraryLoads</key>\n\t\t<true/>\n\t</dict>\n'
+    if add:
+        s = s.replace('</dict>\n</plist>', add + '</dict>\n</plist>')
+    open(p, 'w', encoding='utf-8').write(s)
+
+pod = 'ios/Podfile'
+if os.path.exists(pod):
+    pf = open(pod, encoding='utf-8').read()
+    pf = re.sub(r"#?\s*platform\s*:ios,\s*'[^']*'", "platform :ios, '13.0'", pf)
+    open(pod, 'w', encoding='utf-8').write(pf)
+
+pbx = 'ios/Runner.xcodeproj/project.pbxproj'
+if os.path.exists(pbx):
+    px = open(pbx, encoding='utf-8').read()
+    px = px.replace('com.gensolar.solarPlant', 'com.gensolar.solarPlannerPro')
+    px = re.sub(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*1[012]\.\d+;', 'IPHONEOS_DEPLOYMENT_TARGET = 13.0;', px)
+    open(pbx, 'w', encoding='utf-8').write(px)
 print('ios patched for Solar Planner Pro')
 PYIOS
 fi

@@ -13,7 +13,10 @@ bool skipPermissionPrompt = false;
 /// (Android asks for permissions while the app runs, not at install time, so this is the
 /// earliest point where the system prompts can appear.)
 Future<void> askPermissionsFirstRun(BuildContext context) async {
-  if (kIsWeb || skipPermissionPrompt) return;
+  if (kIsWeb ||
+      skipPermissionPrompt ||
+      (defaultTargetPlatform != TargetPlatform.android &&
+          defaultTargetPlatform != TargetPlatform.iOS)) return;
   try {
     final p = await SharedPreferences.getInstance();
     if (p.getBool(_kAsked) ?? false) return;

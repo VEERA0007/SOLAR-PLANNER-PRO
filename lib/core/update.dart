@@ -77,11 +77,14 @@ Future<UpdateResult> checkForUpdate({String? serverBaseUrl}) async {
     }
 
     final tag = (j['tag_name'] as String?) ?? '';
+    final name = (j['name'] as String?) ?? tag;
+    final body = (j['body'] as String?) ?? '';
     final explicitBuild = (j['buildNumber'] as num?)?.toInt() ?? 0;
+    final buildFromMeta = RegExp(r'build\s*#?(\d+)', caseSensitive: false).firstMatch('$name $body')?.group(1);
+    final buildFromTag = RegExp(r'build[-_]?(\d+)$', caseSensitive: false).firstMatch(tag)?.group(1);
     final build = explicitBuild > 0
         ? explicitBuild
-        : (int.tryParse(RegExp(r'(\d+)$').firstMatch(tag)?.group(1) ?? '') ?? 0);
-    final name = (j['name'] as String?) ?? tag;
+        : (int.tryParse(buildFromMeta ?? buildFromTag ?? '') ?? 0);
     final page = (j['html_url'] as String?) ?? 'https://github.com/$kUpdateRepo/releases';
     if (build <= myBuild) return UpdateResult(null, 'You are on the latest version.', current, currentLabel: label);
 
@@ -111,7 +114,11 @@ bool Function(String)? _assetMatcher() {
     case TargetPlatform.android:
       return (n) => n.endsWith('.apk') && !n.contains('arm64');
     case TargetPlatform.windows:
-      return (n) => n.contains('windows') && n.endsWith('.zip');
+      return (n) => n.contains('windows') && (n.endsWith('.zip') || n.endsWith('.exe'));
+    case TargetPlatform.macOS:
+      return (n) => n.contains('macos') && (n.endsWith('.dmg') || n.endsWith('.zip'));
+    case TargetPlatform.linux:
+      return (n) => n.contains('linux') && (n.endsWith('.tar.gz') || n.endsWith('.appimage') || n.endsWith('.zip'));
     case TargetPlatform.iOS:
       return (n) => n.endsWith('.ipa');
     default:

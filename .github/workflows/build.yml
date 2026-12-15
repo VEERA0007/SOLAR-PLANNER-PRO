@@ -1,28 +1,147 @@
-name: Build SOLAR PLANNER PRO
+name: Build SOLAR PLANNER PRO (All Platforms)
 
 on:
   push:
-    branches: [ main, 'ci/**' ]
+    branches: [ main, master, 'ci/**' ]
+    tags:
+      - 'v*.*.*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Release version tag (leave "auto" to increment from latest successful build, or e.g. v1.2.0)'
+        required: false
+        default: 'auto'
+      build_android:
+        description: 'Build Android APKs (.apk)'
+        type: boolean
+        required: false
+        default: true
+      build_web_and_server:
+        description: 'Build Web App & Standalone Server Bundle (.zip / .tar.gz)'
+        type: boolean
+        required: false
+        default: true
+      build_windows:
+        description: 'Build Windows Desktop App (.zip)'
+        type: boolean
+        required: false
+        default: true
+      build_linux:
+        description: 'Build Linux Desktop App (.tar.gz)'
+        type: boolean
+        required: false
+        default: true
+      build_macos:
+        description: 'Build macOS Desktop App (.dmg & .zip)'
+        type: boolean
+        required: false
+        default: true
+      build_ios:
+        description: 'Build iOS App Bundle (Unsigned .ipa)'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-pro-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   test:
-    name: Analyze, test and render quotations
+    name: Analyze, Test, Version & Server Bundle
     runs-on: ubuntu-latest
+    outputs:
+      version_tag: ${{ steps.meta.outputs.version_tag }}
+      clean_version: ${{ steps.meta.outputs.clean_version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      is_auto_version: ${{ steps.meta.outputs.is_auto_version }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve Release Version & Build Metadata (Counts Only Successful Builds)
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          GITHUB_REF_VAL: ${{ github.ref }}
+          MANUAL_VERSION: ${{ github.event.inputs.release_version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PYMETA'
+          import json, os, re, subprocess
+
+          repo = os.environ.get('REPO', '')
+          ref = os.environ.get('GITHUB_REF_VAL', '')
+          manual_input = os.environ.get('MANUAL_VERSION', '').strip()
+          run_num = max(1, int(os.environ.get('RUN_NUMBER', '1') or '1'))
+
+          def parse_semver(raw):
+              m = re.search(r'(\d+)\.(\d+)\.(\d+)', str(raw or ''))
+              return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+          file_ver = (1, 0, 0)
+          if os.path.exists('VERSION'):
+              pv = parse_semver(open('VERSION', encoding='utf-8').read().strip())
+              if pv:
+                  file_ver = pv
+
+          latest = None
+          try:
+              out = subprocess.check_output(['gh', 'api', f'repos/{repo}/releases/latest'], text=True, stderr=subprocess.DEVNULL)
+              latest = json.loads(out)
+          except Exception:
+              latest = None
+
+          last_build = 0
+          last_semver = None
+          if latest and not latest.get('draft') and not latest.get('prerelease'):
+              tag_str = latest.get('tag_name') or ''
+              name_str = latest.get('name') or ''
+              body_str = latest.get('body') or ''
+              last_semver = parse_semver(tag_str) or parse_semver(name_str)
+              m_build = re.search(r'build\s*#?(\d+)', f'{name_str} {body_str}', re.I) or re.search(r'build[-_]?(\d+)$', tag_str, re.I)
+              if m_build:
+                  last_build = int(m_build.group(1))
+
+          is_auto = 'true'
+          if ref.startswith('refs/tags/'):
+              tag = ref[len('refs/tags/'):].strip()
+              is_auto = 'false'
+          elif manual_input and manual_input.lower() != 'auto':
+              tag = manual_input if manual_input.startswith('v') else f'v{manual_input}'
+              is_auto = 'false'
+          else:
+              if last_semver:
+                  bumped = (last_semver[0], last_semver[1], last_semver[2] + 1)
+                  next_ver = max(file_ver, bumped)
+              else:
+                  next_ver = max(file_ver, (1, 0, 1))
+              tag = f'v{next_ver[0]}.{next_ver[1]}.{next_ver[2]}'
+              is_auto = 'true'
+
+          clean = re.sub(r'^v', '', tag, flags=re.I)
+          # Strictly increment from previous successful build (min floor 101 so existing users on build-100+ get updates)
+          next_build = (last_build + 1) if last_build > 0 else max(run_num + 100, 101)
+
+          print(f'Last successful release: {latest.get("tag_name") if latest else "none"} (Build #{last_build})')
+          print(f'Candidate release: {tag} (clean={clean}, Build #{next_build}, auto={is_auto})')
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write(f'version_tag={tag}\n')
+              f.write(f'clean_version={clean}\n')
+              f.write(f'build_number={next_build}\n')
+              f.write(f'is_auto_version={is_auto}\n')
+          PYMETA
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
+
       - name: Scaffold
         run: |
           if [ -f tools/scaffold.sh ]; then
@@ -32,11 +151,15 @@ jobs:
             flutter create --project-name solar_plant --org com.gensolar --platforms=web --no-pub .
             rm -f test/widget_test.dart
           fi
+
       - run: flutter pub get
+
       - name: Analyze (errors fail the build)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
       - name: Test
         run: flutter test
+
       - name: Render the sample quotation (PDF and Word) to pictures
         if: always()
         timeout-minutes: 15
@@ -50,17 +173,36 @@ jobs:
           pdftoppm -r 45 -png quote_samples/quotation.pdf screenshots/quote-pdf || true
           [ -f quote_render/quotation.pdf ] && pdftoppm -r 45 -png quote_render/quotation.pdf screenshots/quote-docx || true
           cp quote_samples/quotation.pdf screenshots/ || true
-      - name: Prepare GitHub Release for this build (Zero Actions Artifact Quota)
-        if: github.ref == 'refs/heads/main'
+
+      - name: Package Standalone Pro Server Bundle & Stage Prerelease
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.version_tag }}
+          BUILD_NUM: ${{ steps.meta.outputs.build_number }}
+          REPO: ${{ github.repository }}
         run: |
-          VERSION="$(cat VERSION | tr -d '[:space:]')"
-          BUILD=$(( ${{ github.run_number }} + 100 ))
-          TAG="build-$BUILD"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Solar Planner Pro $VERSION (build $BUILD)" --notes "Building SOLAR PLANNER PRO v$VERSION (build $BUILD)..." --prerelease || true
+          mkdir -p release_out release_stage
+          if [ -d "server" ] && ([ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.build_web_and_server }}" != "false" ]); then
+            STAGE="release_stage/SolarPlannerPro-Server-${TAG}"
+            mkdir -p "${STAGE}"
+            rsync -a --exclude 'node_modules' --exclude 'local_data' --exclude '.env' server/ "${STAGE}/"
+            (cd release_stage && zip -qr "../release_out/SolarPlannerPro-Server-${TAG}.zip" "SolarPlannerPro-Server-${TAG}")
+            tar -czf "release_out/SolarPlannerPro-Server-${TAG}.tar.gz" -C release_stage "SolarPlannerPro-Server-${TAG}"
           fi
+          shopt -s nullglob
+          ASSETS=(release_out/*)
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            if [ "${#ASSETS[@]}" -gt 0 ]; then
+              gh release upload "${TAG}" "${ASSETS[@]}" --repo "${REPO}" --clobber
+            fi
+          else
+            gh release create "${TAG}" "${ASSETS[@]}" --repo "${REPO}" \
+              --title "Solar Planner Pro ${TAG} (Build #${BUILD_NUM})" \
+              --notes "Building multi-platform installers for SOLAR PLANNER PRO ${TAG} (Build #${BUILD_NUM})..." \
+              --prerelease
+          fi
+
       - name: Publish screenshots to a review branch
         if: always() && github.event_name != 'pull_request'
         run: |
@@ -77,7 +219,7 @@ jobs:
   android:
     name: Android APK (SOLAR PLANNER PRO)
     needs: test
-    if: github.event_name != 'pull_request'
+    if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' || github.event.inputs.build_android != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,38 +231,39 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Version
-        run: |
-          echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
       - name: Scaffold
         run: |
           sed -i 's/\r$//' tools/scaffold.sh
           bash tools/scaffold.sh android
       - run: flutter pub get
-      - name: Build smaller 64-bit APK (modern phones)
+      - name: Build 64-bit APK (modern phones)
+        env:
+          TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
         run: |
-          flutter build apk --release --target-platform android-arm64 --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-$VERSION-build-$BUILD-arm64.apk"
-      - name: Build universal APK (32-bit and 64-bit phones)
+          flutter build apk --release --target-platform android-arm64 --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-${TAG}-android-arm64.apk"
+      - name: Build Universal APK (32-bit & 64-bit phones)
+        env:
+          TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
         run: |
-          flutter build apk --release --target-platform android-arm,android-arm64 --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-$VERSION-build-$BUILD.apk"
-      - name: Upload Android APKs directly to GitHub Release
+          flutter build apk --release --target-platform android-arm,android-arm64 --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-${TAG}-android.apk"
+      - name: Upload Android APKs to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.version_tag }}
+          REPO: ${{ github.repository }}
         run: |
-          TAG="build-$BUILD"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" SolarPlannerPro-*.apk --title "Solar Planner Pro $VERSION (build $BUILD)" --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD)" --prerelease
-          else
-            gh release upload "$TAG" SolarPlannerPro-*.apk --clobber
-          fi
+          gh release upload "${TAG}" SolarPlannerPro-*.apk --repo "${REPO}" --clobber
 
   web:
-    name: Web App (SOLAR PLANNER PRO)
+    name: Web PWA (SOLAR PLANNER PRO)
     needs: test
-    if: github.event_name != 'pull_request'
+    if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' || github.event.inputs.build_web_and_server != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -128,34 +271,31 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Version
-        run: |
-          echo "VERSION=$(cat VERSION | tr -d '[:space:]')" >> "$GITHUB_ENV"
-          echo "BUILD=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_ENV"
       - name: Scaffold
         run: |
           sed -i 's/\r$//' tools/scaffold.sh
           bash tools/scaffold.sh web
       - run: flutter pub get
-      - name: Build
-        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/" --build-name="$VERSION" --build-number="$BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-      - name: Zip
-        run: cd build/web && zip -qr "../../SolarPlannerPro-$VERSION-build-$BUILD-web.zip" .
-      - name: Upload Web ZIP directly to GitHub Release
+      - name: Build Web Release
+        env:
+          TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
+        run: |
+          flutter build web --release --base-href "/${{ github.event.repository.name }}/" --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          (cd build/web && zip -qr "../../SolarPlannerPro-${TAG}-web.zip" .)
+      - name: Upload Web ZIP to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.version_tag }}
+          REPO: ${{ github.repository }}
         run: |
-          TAG="build-$BUILD"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" SolarPlannerPro-*-web.zip --title "Solar Planner Pro $VERSION (build $BUILD)" --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD)" --prerelease
-          else
-            gh release upload "$TAG" SolarPlannerPro-*-web.zip --clobber
-          fi
+          gh release upload "${TAG}" "SolarPlannerPro-${TAG}-web.zip" --repo "${REPO}" --clobber
 
   windows:
     name: Windows Desktop EXE (SOLAR PLANNER PRO)
     needs: test
-    if: github.event_name != 'pull_request'
+    if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' || github.event.inputs.build_windows != 'false') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -172,13 +312,6 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Version
-        shell: pwsh
-        run: |
-          $v = (Get-Content VERSION -Raw).Trim()
-          $b = ${{ github.run_number }} + 100
-          echo "VERSION=$v" >> $env:GITHUB_ENV
-          echo "BUILD=$b" >> $env:GITHUB_ENV
       - name: Enable Windows desktop & brand as Solar Planner Pro
         shell: pwsh
         run: |
@@ -202,40 +335,192 @@ jobs:
           flutter pub get
       - name: Build Windows Release
         shell: pwsh
-        run: flutter build windows --release --build-name="$env:VERSION" --build-number="$env:BUILD" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-      - name: Zip Windows Release
-        shell: pwsh
-        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "SolarPlannerPro-$env:VERSION-build-$env:BUILD-windows.zip" -Force
-      - name: Upload Windows ZIP directly to GitHub Release
+        env:
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
+        run: flutter build windows --release --build-name="$env:CLEAN_VER" --build-number="$env:BUILD_NUM" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+      - name: Zip & Upload Windows Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.version_tag }}
+          REPO: ${{ github.repository }}
         run: |
-          $tag = "build-$env:BUILD"
-          $zip = "SolarPlannerPro-$env:VERSION-build-$env:BUILD-windows.zip"
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $zip --title "Solar Planner Pro $env:VERSION (build $env:BUILD)" --notes "SOLAR PLANNER PRO v$env:VERSION (build $env:BUILD)" --prerelease
-          } else {
-            gh release upload $tag $zip --clobber
-          }
+          $zip = "SolarPlannerPro-$env:TAG-windows.zip"
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zip -Force
+          gh release upload "$env:TAG" $zip --repo "$env:REPO" --clobber
 
-  release:
-    name: Finalize GitHub Release
-    needs: [android, web, windows]
-    if: ${{ always() && github.ref == 'refs/heads/main' && !cancelled() && (needs.android.result == 'success' || needs.windows.result == 'success' || needs.web.result == 'success') }}
+  linux:
+    name: Linux Desktop (SOLAR PLANNER PRO)
+    needs: test
+    if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' || github.event.inputs.build_linux != 'false') }}
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - name: Mark Release as Latest
+      - name: Install Linux Desktop Build Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libblkid-dev libsecret-1-dev libjsoncpp-dev libcups2-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Scaffold & Build Linux Release
+        env:
+          TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
+        run: |
+          flutter config --enable-linux-desktop
+          sed -i 's/\r$//' tools/scaffold.sh
+          bash tools/scaffold.sh linux
+          flutter pub get
+          flutter build linux --release --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          STAGE="SolarPlannerPro-${TAG}-linux-x64"
+          mkdir -p "${STAGE}"
+          cp -r build/linux/x64/release/bundle/* "${STAGE}/"
+          cat <<'EOF' > "${STAGE}/run.sh"
+          #!/usr/bin/env bash
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          exec "${DIR}/solar_planner_pro" "$@"
+          EOF
+          chmod +x "${STAGE}/run.sh"
+          tar -czf "SolarPlannerPro-${TAG}-linux-x64.tar.gz" "${STAGE}"
+      - name: Upload Linux Archive to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.version_tag }}
+          REPO: ${{ github.repository }}
         run: |
-          VERSION="$(cat VERSION | tr -d '[:space:]')"
-          BUILD=$(( ${{ github.run_number }} + 100 ))
-          TAG="build-$BUILD"
-          gh release edit "$TAG" \
-            --title "Solar Planner Pro $VERSION (build $BUILD)" \
-            --notes "SOLAR PLANNER PRO v$VERSION (build $BUILD). Android: install .apk. Windows: unzip and run solar_plant.exe. Web: unzip and host." \
-            --prerelease=false \
-            --latest
+          gh release upload "${TAG}" "SolarPlannerPro-${TAG}-linux-x64.tar.gz" --repo "${REPO}" --clobber
+
+  apple:
+    name: macOS (.dmg) & iOS (.ipa) (SOLAR PLANNER PRO)
+    needs: test
+    if: ${{ github.event_name != 'pull_request' && (github.event_name == 'push' || github.event.inputs.build_macos != 'false' || github.event.inputs.build_ios != 'false') }}
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build & Upload macOS Desktop (.dmg & .zip)
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_macos != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          flutter config --enable-macos-desktop
+          sed -i '' 's/\r$//' tools/scaffold.sh || true
+          bash tools/scaffold.sh macos
+          flutter pub get
+          flutter build macos --release --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          APP_BUNDLE="$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)"
+          if [ -n "${APP_BUNDLE}" ] && [ -d "${APP_BUNDLE}" ]; then
+            mkdir -p macos_stage
+            cp -R "${APP_BUNDLE}" "macos_stage/Solar Planner Pro.app"
+            (cd macos_stage && zip -qry "../SolarPlannerPro-${TAG}-macos.zip" "Solar Planner Pro.app")
+            ln -s /Applications macos_stage/Applications
+            hdiutil create -volname "Solar Planner Pro" -srcfolder macos_stage -ov -format UDZO "SolarPlannerPro-${TAG}-macos.dmg" || true
+            shopt -s nullglob
+            ASSETS=(SolarPlannerPro-*-macos.dmg SolarPlannerPro-*-macos.zip)
+            if [ "${#ASSETS[@]}" -gt 0 ]; then
+              gh release upload "${TAG}" "${ASSETS[@]}" --repo "${REPO}" --clobber
+            fi
+          fi
+
+      - name: Build & Upload iOS Unsigned IPA (.ipa)
+        if: ${{ github.event_name == 'push' || github.event.inputs.build_ios != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          sed -i '' 's/\r$//' tools/scaffold.sh || true
+          bash tools/scaffold.sh ios
+          flutter pub get
+          flutter build ios --release --no-codesign --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
+          APP_BUNDLE="build/ios/iphoneos/Runner.app"
+          if [ -d "${APP_BUNDLE}" ]; then
+            mkdir -p ios_ipa_stage/Payload
+            cp -R "${APP_BUNDLE}" ios_ipa_stage/Payload/
+            (cd ios_ipa_stage && zip -qry "../SolarPlannerPro-${TAG}-ios-unsigned.ipa" Payload)
+            gh release upload "${TAG}" "SolarPlannerPro-${TAG}-ios-unsigned.ipa" --repo "${REPO}" --clobber
+          fi
+
+  release:
+    name: Finalize Unified All-Platform GitHub Release
+    needs: [test, android, web, windows, linux, apple]
+    if: ${{ always() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish Release on Success or Roll Back Uncounted Version on Failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
+          IS_AUTO: ${{ needs.test.outputs.is_auto_version }}
+          REPO: ${{ github.repository }}
+          TEST_RES: ${{ needs.test.result }}
+          ANDROID_RES: ${{ needs.android.result }}
+          WEB_RES: ${{ needs.web.result }}
+          WINDOWS_RES: ${{ needs.windows.result }}
+          LINUX_RES: ${{ needs.linux.result }}
+          APPLE_RES: ${{ needs.apple.result }}
+        run: |
+          CORE_OK="true"
+          if [ "${TEST_RES}" != "success" ]; then CORE_OK="false"; fi
+          if [ "${ANDROID_RES}" != "success" ] && [ "${ANDROID_RES}" != "skipped" ]; then CORE_OK="false"; fi
+          if [ "${WEB_RES}" != "success" ] && [ "${WEB_RES}" != "skipped" ]; then CORE_OK="false"; fi
+          if [ "${WINDOWS_RES}" != "success" ] && [ "${WINDOWS_RES}" != "skipped" ]; then CORE_OK="false"; fi
+
+          if [ "${CORE_OK}" != "true" ]; then
+            echo "Core build did NOT succeed (test=${TEST_RES}, android=${ANDROID_RES}, web=${WEB_RES}, windows=${WINDOWS_RES}). Rolling back staged prerelease ${TAG}."
+            if [ -n "${TAG}" ] && [ "${IS_AUTO}" = "true" ]; then
+              IS_PRE="$(gh api "repos/${REPO}/releases/tags/${TAG}" --jq '.prerelease' 2>/dev/null || echo '')"
+              if [ "${IS_PRE}" = "true" ]; then
+                gh release delete "${TAG}" --repo "${REPO}" --yes --cleanup-tag || true
+                echo "Cleaned up failed staging prerelease ${TAG}; version counter remains unchanged."
+              fi
+            fi
+            exit 1
+          fi
+
+          cat <<EOF > release_notes.md
+          ## SOLAR PLANNER PRO — Release \`${TAG}\` (Build #${BUILD_NUM})
+
+          ### Included Multi-Platform Builds
+          - **Android**: \`SolarPlannerPro-${TAG}-android-arm64.apk\` (64-bit) & \`SolarPlannerPro-${TAG}-android.apk\` (Universal)
+          - **Windows Desktop**: \`SolarPlannerPro-${TAG}-windows.zip\` (Unzip & run \`solar_plant.exe\`)
+          - **macOS Desktop**: \`SolarPlannerPro-${TAG}-macos.dmg\` & \`SolarPlannerPro-${TAG}-macos.zip\`
+          - **Linux Desktop**: \`SolarPlannerPro-${TAG}-linux-x64.tar.gz\` (Extract & run \`./run.sh\`)
+          - **iOS**: \`SolarPlannerPro-${TAG}-ios-unsigned.ipa\`
+          - **Web & Standalone Server**: \`SolarPlannerPro-${TAG}-web.zip\`, \`SolarPlannerPro-Server-${TAG}.zip\` / \`.tar.gz\`
+          EOF
+
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --repo "${REPO}" \
+              --title "Solar Planner Pro ${TAG} (Build #${BUILD_NUM})" \
+              --notes-file release_notes.md \
+              --prerelease=false \
+              --latest
+          else
+            gh release create "${TAG}" --repo "${REPO}" \
+              --title "Solar Planner Pro ${TAG} (Build #${BUILD_NUM})" \
+              --notes-file release_notes.md \
+              --latest
+          fi
+
+          echo "### Published SOLAR PLANNER PRO ${TAG} (Build #${BUILD_NUM})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Test/Server: \`${TEST_RES}\` | Android: \`${ANDROID_RES}\` | Web: \`${WEB_RES}\` | Windows: \`${WINDOWS_RES}\` | Linux: \`${LINUX_RES}\` | macOS/iOS: \`${APPLE_RES}\`" >> "$GITHUB_STEP_SUMMARY"

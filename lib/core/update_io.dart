@@ -4,12 +4,18 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'update_cancel.dart';
 
-/// Phones and Windows can download the new build inside the app.
-bool get platformCanDownload => Platform.isAndroid || Platform.isWindows || Platform.isIOS;
+/// All native platforms (Android, Windows, macOS, Linux, iOS) can download updates inside the app.
+bool get platformCanDownload =>
+    Platform.isAndroid || Platform.isWindows || Platform.isMacOS || Platform.isLinux || Platform.isIOS;
 
 /// Downloads [url] to a temporary file, reporting (received, total) bytes.
 /// Returns the file path, or null when the user cancelled.
-Future<String?> platformDownload(String url, int sizeHint, void Function(int got, int total) onProgress, UpdateCancel cancel) async {
+Future<String?> platformDownload(
+  String url,
+  int sizeHint,
+  void Function(int got, int total) onProgress,
+  UpdateCancel cancel,
+) async {
   final dir = await getTemporaryDirectory();
   final file = File('${dir.path}${Platform.pathSeparator}${Uri.parse(url).pathSegments.last}');
   final client = http.Client();
@@ -50,12 +56,13 @@ Future<String?> platformDownload(String url, int sizeHint, void Function(int got
   }
 }
 
-/// Hands the downloaded file to the system installer (Android), replaces the
-/// running copy and restarts (Windows), or opens it (iOS).
+/// Hands the downloaded update to the OS installer or updater across Android, Windows, macOS, Linux, and iOS.
 Future<String> platformInstall(String path) async {
   if (Platform.isAndroid) {
     final r = await OpenFilex.open(path, type: 'application/vnd.android.package-archive');
-    return r.type == ResultType.done ? 'The installer is open. Tap Install to finish updating.' : 'Could not open the installer: ${r.message}';
+    return r.type == ResultType.done
+        ? 'The installer is open. Tap Install to finish updating.'
+        : 'Could not open the installer: ${r.message}';
   }
   if (Platform.isWindows) {
     final exe = Platform.resolvedExecutable;
@@ -74,6 +81,31 @@ Future<String> platformInstall(String path) async {
     bat.writeAsStringSync('${lines.join('\r\n')}\r\n');
     await Process.start('cmd', ['/c', bat.path], mode: ProcessStartMode.detached);
     exit(0);
+  }
+  if (Platform.isMacOS) {
+    try {
+      await Process.run('open', [path]);
+      return path.toLowerCase().endsWith('.dmg')
+          ? 'Disk image opened. Drag Solar Planner Pro to Applications to complete the update.'
+          : 'Update archive opened. Move Solar Planner Pro.app into Applications.';
+    } catch (_) {
+      final r = await OpenFilex.open(path);
+      return r.type == ResultType.done ? 'Update package opened.' : 'Saved at $path';
+    }
+  }
+  if (Platform.isLinux) {
+    try {
+      if (path.toLowerCase().endsWith('.appimage')) {
+        await Process.run('chmod', ['+x', path]);
+        await Process.start(path, const [], mode: ProcessStartMode.detached);
+        return 'Launched updated Solar Planner Pro AppImage.';
+      }
+      final parentDir = File(path).parent.path;
+      await Process.start('xdg-open', [parentDir], mode: ProcessStartMode.detached);
+      return 'Downloaded update archive to $path. Extract and run ./run.sh to update.';
+    } catch (_) {
+      return 'Saved update archive at $path';
+    }
   }
   final r = await OpenFilex.open(path);
   return r.type == ResultType.done ? 'Opened. Install the .ipa with your sideloading tool.' : 'Saved at $path';

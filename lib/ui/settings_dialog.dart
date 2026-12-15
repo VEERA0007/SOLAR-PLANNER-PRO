@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/backend_service.dart';
 import '../core/i18n.dart';
+import '../core/org_sync.dart';
 import '../core/store.dart';
 import '../core/update.dart';
 import 'om_alerts.dart';
@@ -103,7 +104,8 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
       checking = true;
       updateMsg = '';
     });
-    final r = await checkForUpdate();
+    final srv = await OrgSyncService.resolveReachableServerUrl(widget.state.prefs.backendUrl);
+    final r = await checkForUpdate(serverBaseUrl: srv);
     if (!mounted) return;
     setState(() {
       checking = false;

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
@@ -66,17 +67,29 @@ Future<String> keepQuotationFile(String name, Uint8List bytes) async {
 /// Saves and shares already-built PDF bytes.
 Future<String> shareSavedPdfBytes(Uint8List bytes, String filename) async {
   final saved = await keepQuotationFile(filename, bytes);
-  await Printing.sharePdf(bytes: bytes, filename: filename);
+  try {
+    await Printing.sharePdf(bytes: bytes, filename: filename);
+  } catch (_) {
+    if (!kIsWeb && saved.isNotEmpty) {
+      await OpenFilex.open(saved);
+    }
+  }
   return saved;
 }
 
 /// Saves and shares already-built Word (.docx) bytes.
 Future<String> shareSavedDocxBytes(Uint8List bytes, String filename, {String subject = 'Gensolar Quotation'}) async {
   final saved = await keepQuotationFile(filename, bytes);
-  final file = saved.isNotEmpty
-      ? XFile(saved, mimeType: _docxMime, name: filename)
-      : XFile.fromData(bytes, mimeType: _docxMime, name: filename);
-  await Share.shareXFiles([file], subject: subject, text: subject);
+  try {
+    final file = saved.isNotEmpty
+        ? XFile(saved, mimeType: _docxMime, name: filename)
+        : XFile.fromData(bytes, mimeType: _docxMime, name: filename);
+    await Share.shareXFiles([file], subject: subject, text: subject);
+  } catch (_) {
+    if (!kIsWeb && saved.isNotEmpty) {
+      await OpenFilex.open(saved);
+    }
+  }
   return saved;
 }
 
