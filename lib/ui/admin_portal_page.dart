@@ -1,15 +1,20 @@
 import 'dart:convert';
+import 'dart:io' show File, Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart' show CameraDevice, ImagePicker, ImageSource;
 import 'package:share_plus/share_plus.dart';
 import '../core/accounts.dart';
 import '../core/attendance_logic.dart';
 import '../core/emp_data.dart';
 import '../core/backend_service.dart';
+import '../core/media_cache.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
 import 'photo.dart';
+import 'photo_crop_dialog.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -27,6 +32,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   UserRole _tab = UserRole.customer;
   String _search = '';
   bool _syncing = false;
+  bool _photoBusy = false;
   String _serverAdminToken = '';
   bool _excelBusy = false;
   Map<String, dynamic>? _excelSummary;
@@ -589,6 +595,73 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     );
   }
 
+  Future<void> _uploadAdminPhoto(ImageSource src) async {
+    setState(() => _photoBusy = true);
+    try {
+      final x = await ImagePicker().pickImage(
+        source: src,
+        maxWidth: 1400,
+        imageQuality: 90,
+        preferredCameraDevice: CameraDevice.front,
+      );
+      if (x == null) return;
+      final rawBytes = await x.readAsBytes();
+      if (!mounted) return;
+      final cropped = await showPhotoCropDialog(context, rawBytes, title: 'Crop Admin Profile Photo');
+      if (cropped == null || !mounted) return;
+      final croppedFile = XFile.fromData(cropped, mimeType: 'image/png', name: 'admin_profile.png');
+      final old = s.adminPhoto;
+      final saved = await MediaCacheService.cacheCapturedImage(
+        file: croppedFile,
+        id: 'admin_profile_${DateTime.now().millisecondsSinceEpoch}',
+        category: 'profile',
+        ownerMobile: s.loginMobile.isEmpty ? 'admin' : s.loginMobile,
+        serverBaseUrl: OrgSyncService.resolveEffectiveServerUrl(s.prefs.backendUrl),
+        authRole: s.role?.name ?? 'admin',
+        ticketHash: s.syncTicketHash,
+      );
+      if (!kIsWeb && old.isNotEmpty && !old.startsWith('data:') && old != saved) {
+        try { File(old).deleteSync(); } catch (_) {}
+      }
+      s.setAdminPhoto(saved);
+      if (mounted) toast(context, 'Admin profile photo updated.');
+    } catch (_) {
+      if (mounted) toast(context, 'Could not update photo. Check Camera / Photos permission.');
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
+  void _adminPhotoMenu() {
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: C.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (isMobile)
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () { Navigator.pop(ctx); _uploadAdminPhoto(ImageSource.camera); },
+            ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Choose & crop Admin photo'),
+            onTap: () { Navigator.pop(ctx); _uploadAdminPhoto(ImageSource.gallery); },
+          ),
+          if (s.adminPhoto.isNotEmpty)
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: C.red),
+              title: Text('Remove photo', style: TextStyle(color: C.red)),
+              onTap: () { Navigator.pop(ctx); s.setAdminPhoto(''); toast(context, 'Admin photo removed.'); },
+            ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -602,10 +675,39 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Row(children: [
-              Icon(Icons.admin_panel_settings_outlined, size: 22),
-              SizedBox(width: 8),
-              Text('Admin Portal', style: TextStyle(fontWeight: FontWeight.w800)),
+            title: Row(children: [
+              GestureDetector(
+                onTap: _photoBusy ? null : _adminPhotoMenu,
+                child: Tooltip(
+                  message: 'Change & crop Admin profile photo',
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: C.card2,
+                      backgroundImage: photoImage(s.adminPhoto),
+                      child: photoImage(s.adminPhoto) == null
+                          ? const Icon(Icons.admin_panel_settings_outlined, size: 20)
+                          : null,
+                    ),
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(color: C.orange, shape: BoxShape.circle, border: Border.all(color: C.card, width: 1.5)),
+                        child: _photoBusy
+                            ? const Padding(padding: EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white))
+                            : const Icon(Icons.photo_camera, size: 9, color: Colors.white),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Flexible(
+                child: Text('Admin Portal', style: TextStyle(fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+              ),
             ]),
             actions: [
               IconButton(

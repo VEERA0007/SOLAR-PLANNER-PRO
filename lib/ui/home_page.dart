@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../core/calc.dart';
 import '../core/i18n.dart';
+import '../core/accounts.dart';
 import '../core/store.dart';
 import '../core/sun.dart';
 import 'energy_detail_pages.dart';
@@ -11,6 +12,7 @@ import 'inverter_tab.dart';
 import 'om_alerts.dart';
 import 'location_sheet.dart';
 import 'weather_compass_pages.dart';
+import 'photo.dart';
 import 'profile_dialog.dart';
 import 'settings_dialog.dart';
 import 'sun_scene.dart';
@@ -171,7 +173,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(width: 6),
             _RoundBtn(Icons.settings_outlined, () => showSettingsDialog(context, s), color: C.blue),
             const SizedBox(width: 8),
-            _Avatar(s.profile.name, () => showProfileDialog(context, s)),
+            _Avatar(s.profile.name, () => showProfileDialog(context, s), photo: s.role == UserRole.employee ? s.emp.photo : s.customerPhoto),
           ]),
         ),
 
@@ -667,9 +669,11 @@ class _RoundBtn extends StatelessWidget {
 class _Avatar extends StatelessWidget {
   final String name;
   final VoidCallback onTap;
-  const _Avatar(this.name, this.onTap);
+  final String photo;
+  const _Avatar(this.name, this.onTap, {this.photo = ''});
   @override
   Widget build(BuildContext context) {
+    final img = photoImage(photo);
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
@@ -682,8 +686,13 @@ class _Avatar extends StatelessWidget {
             child: Container(
               width: 42,
               height: 42,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: C.card, border: Border.all(color: C.line)),
-              child: Icon(Icons.person, color: C.sky, size: 24),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: C.card,
+                border: Border.all(color: img != null ? C.sky : C.line, width: img != null ? 1.5 : 1),
+                image: img != null ? DecorationImage(image: img, fit: BoxFit.cover) : null,
+              ),
+              child: img == null ? Icon(Icons.person, color: C.sky, size: 24) : null,
             ),
           ),
           Positioned(top: 0, right: 2, child: Icon(Icons.star, size: 11, color: C.blue)),

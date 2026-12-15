@@ -49,7 +49,9 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     state.load().then((_) async {
-      _autoUpdateCheck();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _autoUpdateCheck();
+      });
       await state.sync();
       if (state.site.auto) state.locate(); // refreshes place, state and sun data from GPS when allowed
       state.refreshInverters(force: true); // real inverter values as soon as the app opens
@@ -64,18 +66,23 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
     // organization-wide background sync + offline cached photo flush every minute
     _orgSync = Timer.periodic(const Duration(minutes: 1), (_) => state.syncOrganizationData());
     // automatic live build-completion watcher: notifies as soon as a new build finishes
-    _updateWatch = Timer.periodic(const Duration(minutes: 2), (_) => _autoUpdateCheck());
+    _updateWatch = Timer.periodic(const Duration(seconds: 60), (_) => _autoUpdateCheck());
   }
 
   Future<void> _autoUpdateCheck({bool forcePrompt = false}) async {
     if (_updateOpen) return;
     _lastCheck = DateTime.now();
     final serverUrl = await OrgSyncService.resolveReachableServerUrl(state.prefs.backendUrl);
-    final res = await checkForUpdate(serverBaseUrl: serverUrl);
+    final res = await checkForUpdate(serverBaseUrl: serverUrl, forceFresh: forcePrompt);
     final u = res.update;
-    final ctx = navKey.currentContext;
-    if (u == null || ctx == null || !ctx.mounted || _updateOpen) return;
-    if (!forcePrompt && u.build <= _lastNotifiedBuild) return;
+    if (u == null || _updateOpen) return;
+    var ctx = navKey.currentContext;
+    if (ctx == null || !ctx.mounted) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      ctx = navKey.currentContext;
+    }
+    if (ctx == null || !ctx.mounted || _updateOpen) return;
+    if (!forcePrompt && u.build > 0 && u.build <= _lastNotifiedBuild) return;
     _lastNotifiedBuild = u.build;
     _updateOpen = true;
     await showUpdateDialog(ctx, u, res.currentLabel);

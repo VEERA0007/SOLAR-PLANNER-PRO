@@ -262,6 +262,8 @@ class AppState extends ChangeNotifier {
   InverterSnapshot? inverterSnap;
   List<UscHistoryItem> uscHistory = [];
   String lastRoofMapB64 = '';
+  String customerPhoto = '';
+  String adminPhoto = '';
 
   // ----- sign-in, employee workspace and inverter fleet -----
   UserRole? role; // null = signed out
@@ -360,6 +362,8 @@ class AppState extends ChangeNotifier {
       final fl = list('fleet');
       if (fl != null) fleet = fl.whereType<Map>().map((e) => FleetPlant.fromJson(e.cast<String, dynamic>())).toList();
       activePlantId = p.getString('activePlant') ?? '';
+      customerPhoto = p.getString('cust_photo') ?? '';
+      adminPhoto = p.getString('admin_photo') ?? '';
       emp.load(p);
       final pf = obj('prefs');
       if (pf != null) prefs = Prefs.fromJson(pf);
@@ -409,6 +413,16 @@ class AppState extends ChangeNotifier {
   void _save(String k, Object v) => _p?.setString(k, jsonEncode(v));
   void saveSite() { _save('site', site.toJson()); notifyListeners(); }
   void saveBrand() { _save('brand', brand.toJson()); notifyListeners(); }
+  void setCustomerPhoto(String path) {
+    customerPhoto = path;
+    _p?.setString('cust_photo', path);
+    notifyListeners();
+  }
+  void setAdminPhoto(String path) {
+    adminPhoto = path;
+    _p?.setString('admin_photo', path);
+    notifyListeners();
+  }
   void saveAppl() { _save('appl', appl.toJson()); notifyListeners(); }
   void saveRates() { _save('appl_rates', rates.toJson()); notifyListeners(); }
 

@@ -1,4 +1,4 @@
-import 'dart:io' show File;
+import 'dart:io' show File, Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -10,6 +10,7 @@ import '../core/org_sync.dart';
 import '../core/store.dart';
 import 'inv_widgets.dart';
 import 'photo.dart';
+import 'photo_crop_dialog.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -112,12 +113,67 @@ class _CustomerProfile extends StatefulWidget {
 
 class _CustomerProfileState extends State<_CustomerProfile> with SingleTickerProviderStateMixin {
   late final TabController tabs = TabController(length: 2, vsync: this);
+  bool busy = false;
+  String msg = '';
   AppState get s => widget.state;
 
   @override
   void dispose() {
     tabs.dispose();
     super.dispose();
+  }
+
+  Future<void> _uploadCustomerPhoto(ImageSource src) async {
+    setState(() {
+      busy = true;
+      msg = '';
+    });
+    try {
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 1400, imageQuality: 90, preferredCameraDevice: CameraDevice.front);
+      if (x == null) return;
+      final rawBytes = await x.readAsBytes();
+      if (!mounted) return;
+      final cropped = await showPhotoCropDialog(context, rawBytes, title: 'Crop Customer Profile Photo');
+      if (cropped == null || !mounted) return;
+      final croppedFile = XFile.fromData(cropped, mimeType: 'image/png', name: 'customer_profile.png');
+      final old = s.customerPhoto;
+      final saved = await MediaCacheService.cacheCapturedImage(
+        file: croppedFile,
+        id: 'cust_profile_${s.loginMobile}_${DateTime.now().millisecondsSinceEpoch}',
+        category: 'profile',
+        ownerMobile: s.loginMobile,
+        serverBaseUrl: OrgSyncService.resolveEffectiveServerUrl(s.prefs.backendUrl),
+        authRole: s.role?.name ?? '',
+        ticketHash: s.syncTicketHash,
+      );
+      if (!kIsWeb && old.isNotEmpty && !old.startsWith('data:') && old != saved) {
+        try { File(old).deleteSync(); } catch (_) {}
+      }
+      s.setCustomerPhoto(saved);
+      if (mounted) setState(() => msg = 'Photo updated.');
+    } catch (_) {
+      if (mounted) setState(() => msg = 'Could not read the photo. Allow Camera / Photos permission.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void _customerPhotoMenu() {
+    final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: C.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (isMobile)
+            ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo'), onTap: () { Navigator.pop(ctx); _uploadCustomerPhoto(ImageSource.camera); }),
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose & crop photo'), onTap: () { Navigator.pop(ctx); _uploadCustomerPhoto(ImageSource.gallery); }),
+          if (s.customerPhoto.isNotEmpty)
+            ListTile(leading: Icon(Icons.delete_outline, color: C.red), title: Text('Remove photo', style: TextStyle(color: C.red)), onTap: () { Navigator.pop(ctx); s.setCustomerPhoto(''); setState(() => msg = 'Photo removed.'); }),
+        ]),
+      ),
+    );
   }
 
   @override
@@ -164,20 +220,39 @@ class _CustomerProfileState extends State<_CustomerProfile> with SingleTickerPro
       ),
     ]);
 
+    final custImg = photoImage(s.customerPhoto);
     return _shell(
       context,
       header: Row(children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF3B82F6), Color(0xFF2563EB)])),
-          child: const Icon(Icons.person_outline, color: Colors.white, size: 28),
+        GestureDetector(
+          onTap: busy ? null : _customerPhotoMenu,
+          child: Stack(clipBehavior: Clip.none, children: [
+            CircleAvatar(
+              radius: 28,
+              backgroundColor: const Color(0xFF2563EB),
+              backgroundImage: custImg,
+              child: custImg == null ? const Icon(Icons.person_outline, color: Colors.white, size: 28) : null,
+            ),
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(color: C.sky, shape: BoxShape.circle, border: Border.all(color: C.card, width: 2)),
+                child: busy
+                    ? const Padding(padding: EdgeInsets.all(4), child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.photo_camera, size: 13, color: Colors.white),
+              ),
+            ),
+          ]),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name == 'NA' ? 'Customer profile' : name, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
             Text('Customer · +91 ${s.loginMobile}', style: TextStyle(color: C.mute, fontSize: 13)),
+            if (msg.isNotEmpty) Text(msg, style: TextStyle(color: C.sky, fontSize: 12)),
           ]),
         ),
         _closeBtn(context),
@@ -255,11 +330,16 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
       msg = '';
     });
     try {
-      final x = await ImagePicker().pickImage(source: src, maxWidth: 800, imageQuality: 80, preferredCameraDevice: CameraDevice.front);
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 1400, imageQuality: 90, preferredCameraDevice: CameraDevice.front);
       if (x == null) return;
+      final rawBytes = await x.readAsBytes();
+      if (!mounted) return;
+      final cropped = await showPhotoCropDialog(context, rawBytes, title: 'Crop Employee Profile Photo');
+      if (cropped == null || !mounted) return;
+      final croppedFile = XFile.fromData(cropped, mimeType: 'image/png', name: 'employee_profile.png');
       final old = s.emp.photo;
       final saved = await MediaCacheService.cacheCapturedImage(
-        file: x,
+        file: croppedFile,
         id: 'profile_${s.loginMobile}_${DateTime.now().millisecondsSinceEpoch}',
         category: 'profile',
         ownerMobile: s.loginMobile,
@@ -286,8 +366,9 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo'), onTap: () { Navigator.pop(ctx); _upload(ImageSource.camera); }),
-          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () { Navigator.pop(ctx); _upload(ImageSource.gallery); }),
+          if (!kIsWeb && (Platform.isAndroid || Platform.isIOS))
+            ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo'), onTap: () { Navigator.pop(ctx); _upload(ImageSource.camera); }),
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose & crop photo'), onTap: () { Navigator.pop(ctx); _upload(ImageSource.gallery); }),
           if (s.emp.photo.isNotEmpty)
             ListTile(leading: Icon(Icons.delete_outline, color: C.red), title: Text('Remove photo', style: TextStyle(color: C.red)), onTap: () { Navigator.pop(ctx); s.emp.setPhoto(''); }),
         ]),

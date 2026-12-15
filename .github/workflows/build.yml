@@ -83,36 +83,45 @@ jobs:
               m = re.search(r'(\d+)\.(\d+)\.(\d+)', str(raw or ''))
               return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
+          def extract_build(rel):
+              t = rel.get('tag_name') or ''
+              n = rel.get('name') or ''
+              b = rel.get('body') or ''
+              m = re.search(r'build[-_]?(\d+)$', t, re.I) or re.search(r'build\s*#?(\d+)', f'{n} {b}', re.I)
+              return int(m.group(1)) if m else 0
+
           file_ver = (1, 0, 0)
           if os.path.exists('VERSION'):
               pv = parse_semver(open('VERSION', encoding='utf-8').read().strip())
               if pv:
                   file_ver = pv
 
-          latest = None
+          # Inspect all published (non-draft, non-prerelease) releases so build_number is strictly higher than EVERY previously installed app
+          releases = []
           try:
-              out = subprocess.check_output(['gh', 'api', f'repos/{repo}/releases/latest'], text=True, stderr=subprocess.DEVNULL)
-              latest = json.loads(out)
+              out = subprocess.check_output(['gh', 'api', f'repos/{repo}/releases?per_page=30'], text=True, stderr=subprocess.DEVNULL)
+              releases = [r for r in json.loads(out) if not r.get('draft') and not r.get('prerelease')]
           except Exception:
-              latest = None
+              releases = []
 
-          last_build = 0
+          latest = releases[0] if releases else None
+          max_prev_build = max([extract_build(r) for r in releases], default=0)
           last_semver = None
-          if latest and not latest.get('draft') and not latest.get('prerelease'):
-              tag_str = latest.get('tag_name') or ''
-              name_str = latest.get('name') or ''
-              body_str = latest.get('body') or ''
-              last_semver = parse_semver(tag_str) or parse_semver(name_str)
-              m_build = re.search(r'build\s*#?(\d+)', f'{name_str} {body_str}', re.I) or re.search(r'build[-_]?(\d+)$', tag_str, re.I)
-              if m_build:
-                  last_build = int(m_build.group(1))
+          if latest:
+              last_semver = parse_semver(latest.get('tag_name')) or parse_semver(latest.get('name'))
+
+          # Strictly higher build number than any prior successful release AND any earlier run_number+100 install
+          next_build = max(max_prev_build + 1, run_num + 100, 150)
 
           is_auto = 'true'
           if ref.startswith('refs/tags/'):
+              clean = re.sub(r'^v', '', ref[len('refs/tags/'):].strip(), flags=re.I)
+              clean = re.sub(r'-build-\d+$', '', clean, flags=re.I)
               tag = ref[len('refs/tags/'):].strip()
               is_auto = 'false'
           elif manual_input and manual_input.lower() != 'auto':
-              tag = manual_input if manual_input.startswith('v') else f'v{manual_input}'
+              clean = re.sub(r'^v', '', manual_input, flags=re.I)
+              tag = f'v{clean}-build-{next_build}'
               is_auto = 'false'
           else:
               if last_semver:
@@ -120,14 +129,12 @@ jobs:
                   next_ver = max(file_ver, bumped)
               else:
                   next_ver = max(file_ver, (1, 0, 1))
-              tag = f'v{next_ver[0]}.{next_ver[1]}.{next_ver[2]}'
+              clean = f'{next_ver[0]}.{next_ver[1]}.{next_ver[2]}'
+              # Trailing -build-N guarantees BOTH legacy installed apps and new apps immediately detect updates!
+              tag = f'v{clean}-build-{next_build}'
               is_auto = 'true'
 
-          clean = re.sub(r'^v', '', tag, flags=re.I)
-          # Strictly increment from previous successful build (min floor 101 so existing users on build-100+ get updates)
-          next_build = (last_build + 1) if last_build > 0 else max(run_num + 100, 101)
-
-          print(f'Last successful release: {latest.get("tag_name") if latest else "none"} (Build #{last_build})')
+          print(f'Last successful release: {latest.get("tag_name") if latest else "none"} (max prev build=#{max_prev_build})')
           print(f'Candidate release: {tag} (clean={clean}, Build #{next_build}, auto={is_auto})')
 
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
@@ -179,16 +186,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.version_tag }}
+          CLEAN_VER: ${{ steps.meta.outputs.clean_version }}
           BUILD_NUM: ${{ steps.meta.outputs.build_number }}
           REPO: ${{ github.repository }}
         run: |
           mkdir -p release_out release_stage
           if [ -d "server" ] && ([ "${{ github.event_name }}" = "push" ] || [ "${{ github.event.inputs.build_web_and_server }}" != "false" ]); then
-            STAGE="release_stage/SolarPlannerPro-Server-${TAG}"
+            STAGE="release_stage/SolarPlannerPro-Server-v${CLEAN_VER}"
             mkdir -p "${STAGE}"
             rsync -a --exclude 'node_modules' --exclude 'local_data' --exclude '.env' server/ "${STAGE}/"
-            (cd release_stage && zip -qr "../release_out/SolarPlannerPro-Server-${TAG}.zip" "SolarPlannerPro-Server-${TAG}")
-            tar -czf "release_out/SolarPlannerPro-Server-${TAG}.tar.gz" -C release_stage "SolarPlannerPro-Server-${TAG}"
+            (cd release_stage && zip -qr "../release_out/SolarPlannerPro-Server-v${CLEAN_VER}.zip" "SolarPlannerPro-Server-v${CLEAN_VER}")
+            tar -czf "release_out/SolarPlannerPro-Server-v${CLEAN_VER}.tar.gz" -C release_stage "SolarPlannerPro-Server-v${CLEAN_VER}"
           fi
           shopt -s nullglob
           ASSETS=(release_out/*)
@@ -198,8 +206,8 @@ jobs:
             fi
           else
             gh release create "${TAG}" "${ASSETS[@]}" --repo "${REPO}" \
-              --title "Solar Planner Pro ${TAG} (Build #${BUILD_NUM})" \
-              --notes "Building multi-platform installers for SOLAR PLANNER PRO ${TAG} (Build #${BUILD_NUM})..." \
+              --title "Solar Planner Pro v${CLEAN_VER} (Build #${BUILD_NUM})" \
+              --notes "Building multi-platform installers for SOLAR PLANNER PRO v${CLEAN_VER} (Build #${BUILD_NUM})..." \
               --prerelease
           fi
 
@@ -238,20 +246,18 @@ jobs:
       - run: flutter pub get
       - name: Build 64-bit APK (modern phones)
         env:
-          TAG: ${{ needs.test.outputs.version_tag }}
           CLEAN_VER: ${{ needs.test.outputs.clean_version }}
           BUILD_NUM: ${{ needs.test.outputs.build_number }}
         run: |
           flutter build apk --release --target-platform android-arm64 --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-${TAG}-android-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-android-arm64.apk"
       - name: Build Universal APK (32-bit & 64-bit phones)
         env:
-          TAG: ${{ needs.test.outputs.version_tag }}
           CLEAN_VER: ${{ needs.test.outputs.clean_version }}
           BUILD_NUM: ${{ needs.test.outputs.build_number }}
         run: |
           flutter build apk --release --target-platform android-arm,android-arm64 --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-${TAG}-android.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-android.apk"
       - name: Upload Android APKs to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -278,19 +284,20 @@ jobs:
       - run: flutter pub get
       - name: Build Web Release
         env:
-          TAG: ${{ needs.test.outputs.version_tag }}
           CLEAN_VER: ${{ needs.test.outputs.clean_version }}
           BUILD_NUM: ${{ needs.test.outputs.build_number }}
         run: |
           flutter build web --release --base-href "/${{ github.event.repository.name }}/" --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-          (cd build/web && zip -qr "../../SolarPlannerPro-${TAG}-web.zip" .)
+          (cd build/web && zip -qr "../../SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-web.zip" .)
       - name: Upload Web ZIP to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
           REPO: ${{ github.repository }}
         run: |
-          gh release upload "${TAG}" "SolarPlannerPro-${TAG}-web.zip" --repo "${REPO}" --clobber
+          gh release upload "${TAG}" "SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-web.zip" --repo "${REPO}" --clobber
 
   windows:
     name: Windows Desktop EXE (SOLAR PLANNER PRO)
@@ -344,9 +351,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
           REPO: ${{ github.repository }}
         run: |
-          $zip = "SolarPlannerPro-$env:TAG-windows.zip"
+          $zip = "SolarPlannerPro-v$env:CLEAN_VER-build-$env:BUILD_NUM-windows.zip"
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zip -Force
           gh release upload "$env:TAG" $zip --repo "$env:REPO" --clobber
 
@@ -361,14 +370,13 @@ jobs:
       - name: Install Linux Desktop Build Dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libblkid-dev libsecret-1-dev libjsoncpp-dev libcups2-dev
+          sudo apt-get install -y -qq clang cmake ninja-build pkg-config g++ libgtk-3-dev liblzma-dev libblkid-dev libsecret-1-dev libjsoncpp-dev libcups2-dev libglu1-mesa curl
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
       - name: Scaffold & Build Linux Release
         env:
-          TAG: ${{ needs.test.outputs.version_tag }}
           CLEAN_VER: ${{ needs.test.outputs.clean_version }}
           BUILD_NUM: ${{ needs.test.outputs.build_number }}
         run: |
@@ -376,8 +384,12 @@ jobs:
           sed -i 's/\r$//' tools/scaffold.sh
           bash tools/scaffold.sh linux
           flutter pub get
+          # Also remove -Werror from any symlinked Linux plugin CMakeLists so Ubuntu 24.04 clang/GTK3 builds cleanly
+          if [ -d "linux/flutter/ephemeral/.plugin_symlinks" ]; then
+            find linux/flutter/ephemeral/.plugin_symlinks -name "CMakeLists.txt" -exec sed -i 's/-Werror//g' {} + || true
+          fi
           flutter build linux --release --build-name="${CLEAN_VER}" --build-number="${BUILD_NUM}" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-          STAGE="SolarPlannerPro-${TAG}-linux-x64"
+          STAGE="SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-linux-x64"
           mkdir -p "${STAGE}"
           cp -r build/linux/x64/release/bundle/* "${STAGE}/"
           cat <<'EOF' > "${STAGE}/run.sh"
@@ -386,14 +398,16 @@ jobs:
           exec "${DIR}/solar_planner_pro" "$@"
           EOF
           chmod +x "${STAGE}/run.sh"
-          tar -czf "SolarPlannerPro-${TAG}-linux-x64.tar.gz" "${STAGE}"
+          tar -czf "SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-linux-x64.tar.gz" "${STAGE}"
       - name: Upload Linux Archive to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.test.outputs.version_tag }}
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
           REPO: ${{ github.repository }}
         run: |
-          gh release upload "${TAG}" "SolarPlannerPro-${TAG}-linux-x64.tar.gz" --repo "${REPO}" --clobber
+          gh release upload "${TAG}" "SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-linux-x64.tar.gz" --repo "${REPO}" --clobber
 
   apple:
     name: macOS (.dmg) & iOS (.ipa) (SOLAR PLANNER PRO)
@@ -427,9 +441,9 @@ jobs:
           if [ -n "${APP_BUNDLE}" ] && [ -d "${APP_BUNDLE}" ]; then
             mkdir -p macos_stage
             cp -R "${APP_BUNDLE}" "macos_stage/Solar Planner Pro.app"
-            (cd macos_stage && zip -qry "../SolarPlannerPro-${TAG}-macos.zip" "Solar Planner Pro.app")
+            (cd macos_stage && zip -qry "../SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-macos.zip" "Solar Planner Pro.app")
             ln -s /Applications macos_stage/Applications
-            hdiutil create -volname "Solar Planner Pro" -srcfolder macos_stage -ov -format UDZO "SolarPlannerPro-${TAG}-macos.dmg" || true
+            hdiutil create -volname "Solar Planner Pro" -srcfolder macos_stage -ov -format UDZO "SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-macos.dmg" || true
             shopt -s nullglob
             ASSETS=(SolarPlannerPro-*-macos.dmg SolarPlannerPro-*-macos.zip)
             if [ "${#ASSETS[@]}" -gt 0 ]; then
@@ -454,8 +468,8 @@ jobs:
           if [ -d "${APP_BUNDLE}" ]; then
             mkdir -p ios_ipa_stage/Payload
             cp -R "${APP_BUNDLE}" ios_ipa_stage/Payload/
-            (cd ios_ipa_stage && zip -qry "../SolarPlannerPro-${TAG}-ios-unsigned.ipa" Payload)
-            gh release upload "${TAG}" "SolarPlannerPro-${TAG}-ios-unsigned.ipa" --repo "${REPO}" --clobber
+            (cd ios_ipa_stage && zip -qry "../SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-ios-unsigned.ipa" Payload)
+            gh release upload "${TAG}" "SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-ios-unsigned.ipa" --repo "${REPO}" --clobber
           fi
 
   release:
@@ -498,29 +512,29 @@ jobs:
           fi
 
           cat <<EOF > release_notes.md
-          ## SOLAR PLANNER PRO — Release \`${TAG}\` (Build #${BUILD_NUM})
+          ## SOLAR PLANNER PRO — Release \`v${CLEAN_VER}\` (Build #${BUILD_NUM})
 
           ### Included Multi-Platform Builds
-          - **Android**: \`SolarPlannerPro-${TAG}-android-arm64.apk\` (64-bit) & \`SolarPlannerPro-${TAG}-android.apk\` (Universal)
-          - **Windows Desktop**: \`SolarPlannerPro-${TAG}-windows.zip\` (Unzip & run \`solar_plant.exe\`)
-          - **macOS Desktop**: \`SolarPlannerPro-${TAG}-macos.dmg\` & \`SolarPlannerPro-${TAG}-macos.zip\`
-          - **Linux Desktop**: \`SolarPlannerPro-${TAG}-linux-x64.tar.gz\` (Extract & run \`./run.sh\`)
-          - **iOS**: \`SolarPlannerPro-${TAG}-ios-unsigned.ipa\`
-          - **Web & Standalone Server**: \`SolarPlannerPro-${TAG}-web.zip\`, \`SolarPlannerPro-Server-${TAG}.zip\` / \`.tar.gz\`
+          - **Android**: \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-android-arm64.apk\` (64-bit) & \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-android.apk\` (Universal)
+          - **Windows Desktop**: \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-windows.zip\` (Unzip & run \`solar_plant.exe\`)
+          - **macOS Desktop**: \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-macos.dmg\` & \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-macos.zip\`
+          - **Linux Desktop**: \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-linux-x64.tar.gz\` (Extract & run \`./run.sh\`)
+          - **iOS**: \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-ios-unsigned.ipa\`
+          - **Web & Standalone Server**: \`SolarPlannerPro-v${CLEAN_VER}-build-${BUILD_NUM}-web.zip\`, \`SolarPlannerPro-Server-v${CLEAN_VER}.zip\` / \`.tar.gz\`
           EOF
 
           if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
             gh release edit "${TAG}" --repo "${REPO}" \
-              --title "Solar Planner Pro ${TAG} (Build #${BUILD_NUM})" \
+              --title "Solar Planner Pro v${CLEAN_VER} (Build #${BUILD_NUM})" \
               --notes-file release_notes.md \
               --prerelease=false \
               --latest
           else
             gh release create "${TAG}" --repo "${REPO}" \
-              --title "Solar Planner Pro ${TAG} (Build #${BUILD_NUM})" \
+              --title "Solar Planner Pro v${CLEAN_VER} (Build #${BUILD_NUM})" \
               --notes-file release_notes.md \
               --latest
           fi
 
-          echo "### Published SOLAR PLANNER PRO ${TAG} (Build #${BUILD_NUM})" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Published SOLAR PLANNER PRO v${CLEAN_VER} (Build #${BUILD_NUM})" >> "$GITHUB_STEP_SUMMARY"
           echo "- Test/Server: \`${TEST_RES}\` | Android: \`${ANDROID_RES}\` | Web: \`${WEB_RES}\` | Windows: \`${WINDOWS_RES}\` | Linux: \`${LINUX_RES}\` | macOS/iOS: \`${APPLE_RES}\`" >> "$GITHUB_STEP_SUMMARY"

@@ -11,7 +11,6 @@ if [[ "$PLATFORMS" == *android* ]]; then
 python3 - <<'PYANDROID'
 import re, os
 
-# ---- manifest: internet access, storage/media cache access, link opening, app name ----
 p = 'android/app/src/main/AndroidManifest.xml'
 s = open(p, encoding='utf-8').read()
 s = re.sub(r'android:label="[^"]*"', 'android:label="Solar Planner Pro"', s, count=1)
@@ -43,7 +42,6 @@ if 'usesCleartextTraffic' not in s:
     s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
 open(p, 'w', encoding='utf-8').write(s)
 
-# ---- distinct applicationId so Solar Planner & Solar Planner Pro install side-by-side ----
 for f in ('android/app/build.gradle.kts', 'android/app/build.gradle'):
     if not os.path.exists(f):
         continue
@@ -54,9 +52,7 @@ for f in ('android/app/build.gradle.kts', 'android/app/build.gradle'):
     g2 = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion Math.max(flutter.minSdkVersion, 24)', g2)
     if g2 != g:
         open(f, 'w', encoding='utf-8').write(g2)
-        print('android gradle updated in', f)
 
-# ---- switch release lint tasks off to avoid third-party plugin lintVital crashes ----
 for f, kind in (('android/build.gradle.kts', 'kts'), ('android/build.gradle', 'groovy')):
     if not os.path.exists(f):
         continue
@@ -64,58 +60,20 @@ for f, kind in (('android/build.gradle.kts', 'kts'), ('android/build.gradle', 'g
     if 'lintVital' in g:
         break
     if kind == 'kts':
-        g += """
-subprojects {
-    tasks.configureEach {
-        if (name.startsWith("lintVital") || name.startsWith("lintAnalyze") || name.startsWith("lintReport")) {
-            enabled = false
-        }
-    }
-}
-"""
+        g += '\nsubprojects {\n    tasks.configureEach {\n        if (name.startsWith("lintVital") || name.startsWith("lintAnalyze") || name.startsWith("lintReport")) {\n            enabled = false\n        }\n    }\n}\n'
     else:
-        g += """
-subprojects {
-    tasks.configureEach { t ->
-        if (t.name.startsWith('lintVital') || t.name.startsWith('lintAnalyze') || t.name.startsWith('lintReport')) {
-            t.enabled = false
-        }
-    }
-}
-"""
+        g += "\nsubprojects {\n    tasks.configureEach { t ->\n        if (t.name.startsWith('lintVital') || t.name.startsWith('lintAnalyze') || t.name.startsWith('lintReport')) {\n            t.enabled = false\n        }\n    }\n}\n"
     open(f, 'w', encoding='utf-8').write(g)
-    print('release lint switched off in', f)
     break
 
-# ---- fixed debug keystore signing so updates install over old versions ----
 kts = 'android/app/build.gradle.kts'
 groovy = 'android/app/build.gradle'
 if os.path.exists(kts):
     with open(kts, 'a', encoding='utf-8') as f:
-        f.write("""
-android {
-    signingConfigs {
-        getByName("debug") {
-            storeFile = rootProject.file("../signing/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
-    }
-}
-""")
+        f.write('\nandroid {\n    signingConfigs {\n        getByName("debug") {\n            storeFile = rootProject.file("../signing/debug.keystore")\n            storePassword = "android"\n            keyAlias = "androiddebugkey"\n            keyPassword = "android"\n        }\n    }\n}\n')
 elif os.path.exists(groovy):
     s = open(groovy, encoding='utf-8').read()
-    s = s.replace('android {\n', """android {
-    signingConfigs {
-        debug {
-            storeFile rootProject.file('../signing/debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
-        }
-    }
-""", 1)
+    s = s.replace('android {\n', "android {\n    signingConfigs {\n        debug {\n            storeFile rootProject.file('../signing/debug.keystore')\n            storePassword 'android'\n            keyAlias 'androiddebugkey'\n            keyPassword 'android'\n        }\n    }\n", 1)
     open(groovy, 'w', encoding='utf-8').write(s)
 else:
     raise SystemExit('No android/app/build.gradle(.kts) found')
@@ -132,9 +90,8 @@ if os.path.exists(p):
     s = s.replace('L"solar_plant"', 'L"Solar Planner Pro"')
     anchor = '  window.SetQuitOnClose(true);'
     if 'SW_MAXIMIZE' not in s and anchor in s:
-        s = s.replace(anchor, anchor + '\n  // Open full screen: the app fills the whole desktop window.\n  ::ShowWindow(window.GetHandle(), SW_MAXIMIZE);', 1)
+        s = s.replace(anchor, anchor + '\n  ::ShowWindow(window.GetHandle(), SW_MAXIMIZE);', 1)
     open(p, 'w', encoding='utf-8').write(s)
-    print('windows main.cpp patched for Solar Planner Pro')
 rc = 'windows/runner/Runner.rc'
 if os.path.exists(rc):
     r = open(rc, encoding='utf-8').read()
@@ -142,7 +99,7 @@ if os.path.exists(rc):
     r = re.sub(r'VALUE "ProductName", "[^"]*"', 'VALUE "ProductName", "Solar Planner Pro"', r)
     r = re.sub(r'VALUE "FileDescription", "[^"]*"', 'VALUE "FileDescription", "Solar Planner Pro"', r)
     open(rc, 'w', encoding='utf-8').write(r)
-    print('windows Runner.rc patched for Solar Planner Pro')
+print('windows patched for Solar Planner Pro')
 PYWIN
 fi
 
@@ -154,15 +111,22 @@ if os.path.exists(cmake):
     s = open(cmake, encoding='utf-8').read()
     s = re.sub(r'set\(BINARY_NAME\s+"[^"]*"\)', 'set(BINARY_NAME "solar_planner_pro")', s)
     s = re.sub(r'set\(APPLICATION_ID\s+"[^"]*"\)', 'set(APPLICATION_ID "com.gensolar.solar_planner_pro")', s)
+    # Remove -Werror so third-party Flutter Linux plugins (flutter_secure_storage, printing, GTK3) never abort on compiler warnings
+    s = s.replace('-Werror', '')
     open(cmake, 'w', encoding='utf-8').write(s)
-    print('linux CMakeLists.txt patched for Solar Planner Pro')
+    print('linux CMakeLists.txt patched (branded + -Werror removed)')
+for sub_cmake in ('linux/runner/CMakeLists.txt', 'linux/flutter/CMakeLists.txt'):
+    if os.path.exists(sub_cmake):
+        sc = open(sub_cmake, encoding='utf-8').read()
+        if '-Werror' in sc:
+            open(sub_cmake, 'w', encoding='utf-8').write(sc.replace('-Werror', ''))
 app_cc = 'linux/runner/my_application.cc'
 if os.path.exists(app_cc):
     s = open(app_cc, encoding='utf-8').read()
     s = s.replace('"solar_plant"', '"Solar Planner Pro"')
     s = s.replace('gtk_window_set_default_size(window, 1280, 720);', 'gtk_window_set_default_size(window, 1280, 800);')
     open(app_cc, 'w', encoding='utf-8').write(s)
-    print('linux my_application.cc patched for Solar Planner Pro')
+print('linux patched for Solar Planner Pro')
 PYLINUX
 fi
 
@@ -175,7 +139,6 @@ if os.path.exists(xcc):
     s = re.sub(r'PRODUCT_NAME\s*=.*', 'PRODUCT_NAME = Solar Planner Pro', s)
     s = re.sub(r'PRODUCT_BUNDLE_IDENTIFIER\s*=.*', 'PRODUCT_BUNDLE_IDENTIFIER = com.gensolar.solarPlannerPro', s)
     open(xcc, 'w', encoding='utf-8').write(s)
-    print('macos AppInfo.xcconfig patched for Solar Planner Pro')
 
 plist = 'macos/Runner/Info.plist'
 if os.path.exists(plist):

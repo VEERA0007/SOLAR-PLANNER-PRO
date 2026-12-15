@@ -14,7 +14,6 @@ const _border = 'CBD5E1';
 const _cellShade = 'F4F7F9';
 const _zebra = 'F8FAFC';
 const _bankFill = 'F0FDF4';
-const _sigInk = '0F2D6B';
 const _stampInk = '1E3A8A';
 const int _textWidth = 10178; // A4 width 11906 minus two 864 margins (twips)
 
@@ -34,52 +33,59 @@ const String _kPage3BankLine =
     'Bank Details: A/C Name: GENESIS POWERONICS INDIA PRIVATE LIMITED, Bank: SBI BANK A/c No: 35164436676, IFSC Code: SBIN0013270. Branch: CITY CENTER, BANJARAHILLS, HYDERABAD. GSTIN: 36AACCG6182G1ZK';
 
 const List<String> _kScopeGenSolar = [
-  'Detailed site survey, rooftop shadow assessment and south-facing solar PV engineering design.',
-  'Supply of the modules, inverter, mounting structure and balance of system listed in Annexures A to C and the BOM, with serial warranty certificates.',
-  'Design, fabrication and installation of the hot-dip galvanized (HDGI) module mounting structure.',
-  'Complete DC and AC electrical balance-of-system installation and wiring.',
-  'Dedicated earthing pits (AC, DC and lightning) and ESE / multi-spike lightning arrestor installation.',
-  'End-to-end DISCOM feasibility approval, CEIG (if applicable) and bi-directional net metering liaison.',
-  'Testing, commissioning, synchronization with the utility grid and mobile monitoring app handover.',
-  'PM Surya Ghar Muft Bijli Yojana National Portal registration, inspection upload and subsidy claim filing (for eligible DCR systems).',
-  'Post-commissioning user orientation, as-built documentation and scheduled O&M support.',
+  'Detailed site survey, rooftop shadow assessment, load evaluation and south-facing solar PV engineering layout.',
+  'Supply of Tier-1 solar PV modules, inverter, mounting structure and Balance of System (Annexures A to C & BOM) with serial warranty certificates.',
+  'Safe packing, transit insurance, material delivery to site and rooftop hoisting/handling of all supplied solar equipment.',
+  'Design, fabrication and installation of hot-dip galvanized (HDGI) module mounting structure with chemical anchor grouting & epoxy waterproofing at leg bases.',
+  'Complete DC & AC electrical BOS installation including UV-resistant solar cables, conduits, ACDB, DCDB, SPDs, MCBs and safety isolators.',
+  'Installation of 3 dedicated chemical copper-bonded earthing pits (AC, DC & Lightning) with pit covers and ESE / multi-spike lightning arrestor.',
+  'End-to-end DISCOM technical feasibility, CEIG inspection (if applicable) and bi-directional net-metering liaison and approvals.',
+  'Pre-commissioning electrical safety checks (insulation resistance, open-circuit voltage, earthing continuity) and utility grid synchronization.',
+  'PM Surya Ghar Muft Bijli Yojana National Portal registration, installation upload and DBT subsidy claim filing (for eligible residential DCR systems).',
+  'Wi-Fi cloud monitoring app onboarding, single-line diagram (SLD), warranty dossiers and as-built handover documentation.',
+  'Post-commissioning owner orientation, 2-year workmanship warranty and responsive after-sales O&M support.',
 ];
 
 const List<String> _kScopeClient = [
-  'Providing clear, obstruction-free rooftop access, ladder / stairway entry and safe material storage during execution.',
-  'Providing construction water and single / three-phase power supply on site during installation and testing.',
-  'Ensuring rooftop structural soundness and completing any pre-existing civil waterproofing before MMS installation.',
-  'Furnishing timely KYC, latest electricity bill (USC / service no.), ownership proof and bank details for the DISCOM and the PM Surya Ghar portal.',
-  'Paying statutory DISCOM application, net-meter cost or load enhancement charges (where billed directly by the DISCOM to the consumer).',
-  'Providing active home Wi-Fi / internet connectivity near the inverter location for continuous cloud monitoring.',
+  'Providing clear, obstruction-free rooftop access, stairway/ladder entry and safe lockable material storage during execution.',
+  'Providing construction water and single / three-phase power supply on site during fabrication, installation and testing.',
+  'Ensuring rooftop structural soundness and completing any pre-existing civil repairs or waterproofing prior to MMS installation.',
+  'Furnishing timely KYC, latest electricity bill (USC / service no.), ownership proof and DBT bank mandate for DISCOM & PM Surya Ghar portal.',
+  'Paying statutory DISCOM application, bi-directional meter cost or sanctioned load enhancement fees (where billed directly by DISCOM).',
+  'Providing continuous home Wi-Fi / internet connectivity near the inverter location for real-time cloud generation monitoring.',
+  'Ensuring periodic cleaning of solar PV modules and maintaining a shadow-free rooftop for optimal energy generation.',
 ];
 
 const List<String> _kPage6ModuleSubs = [
-  '5 years for material.',
+  '5 years for material & workmanship (12 years manufacturer product warranty on Tier-1 DCR/Non-DCR modules).',
   '10 years limited warranty of 90% power output.',
   '25 years limited linear performance warranty of 80% power output.',
 ];
 
-const List<String> _kPage6TermsBullets = [
-  "Inverter: 8 years manufacturer's warranty.",
-  'BOM Materials: 1 year warranty.',
-  'Workmanship: 2 years installation warranty by Gen Solar.',
-  'Warranty begins from the date of commissioning.',
-  'Damage due to misuse, poor maintenance, abnormal service, or unauthorized tampering.',
-  'Electrical faults arising from local grid issues.',
-  'Exposure to abnormal environmental conditions (acid rain, unprecedented heavy winds, floods, etc.).',
-  'Provide site access and ensure readiness before project commencement.',
-  'Carry out civil works if required (trenching, foundations, fencing, drainage, etc.).',
-  'Provide internet connectivity at the inverter location for monitoring.',
-  'Ensure regular cleaning of solar panels for optimum performance.',
-  'Support with permits, approvals, and statutory clearances.',
+const List<String> _kPage6WarrantyBullets = [
+  "Inverter: 8 years manufacturer's warranty (as per OEM terms).",
+  'BOM Materials: 1 year standard warranty; Workmanship: 2 years installation warranty by Gen Solar.',
+  'All warranties commence from the official date of system commissioning.',
+];
+
+const List<String> _kPage6ExclusionsBullets = [
+  'Damage due to misuse, negligence, poor maintenance, abnormal service, or unauthorized third-party tampering.',
+  'Electrical faults, surges, or tripping arising from unstable local grid supply or customer-side internal wiring.',
+  'Exposure to abnormal environmental conditions (acid rain, cyclones, unprecedented heavy winds, floods, lightning strikes, etc.).',
+];
+
+const List<String> _kPage6ClientRespBullets = [
+  'Provide unhindered site access, utility power/water and rooftop readiness before project commencement.',
+  'Carry out non-standard civil works if required (trenching, deep foundations, fencing, roof drainage, parapet repairs, etc.).',
+  'Provide continuous internet connectivity at the inverter location and ensure regular solar panel cleaning for optimum yield.',
+  'Support with timely consumer signatures, permits, society NOCs, DISCOM approvals and statutory clearances.',
 ];
 
 const List<String> _kPage7ClosingBullets = [
-  'Project commissioning dates may vary as per state-wise net-metering policy.',
-  'Client shall provide Road Permit directly to the material vendor, if applicable.',
-  'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or any other unforeseeable events beyond its control.',
-  'All information shared by Gen Solar during tendering or project execution is strictly confidential and may not be disclosed, reproduced, or circulated without written permission.',
+  'Project commissioning dates may vary as per state-wise DISCOM net-metering policy and inspection schedules.',
+  'Client shall provide Road Permit / e-Way support directly to the material vendor, if applicable.',
+  'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or unforeseeable Force Majeure events.',
+  'All engineering & commercial information shared by Gen Solar is strictly confidential and may not be disclosed, reproduced, or circulated without written permission.',
 ];
 
 String _esc(String s) => s
@@ -191,7 +197,212 @@ String _table(List<String> headers, List<List<String>> rows, {required List<int>
   return _tblWrap(b.toString());
 }
 
-String _signatureTable(String repName, String custName) {
+int _crc32(List<int> data) {
+  var crc = 0xFFFFFFFF;
+  for (final byte in data) {
+    crc ^= byte;
+    for (var i = 0; i < 8; i++) {
+      crc = (crc & 1) != 0 ? (0xEDB88320 ^ (crc >>> 1)) : (crc >>> 1);
+    }
+  }
+  return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+}
+
+Uint8List _pngChunk(String type, List<int> data) {
+  final out = BytesBuilder(copy: false);
+  final lenBuf = ByteData(4)..setUint32(0, data.length);
+  out.add(lenBuf.buffer.asUint8List());
+  final typeBytes = ascii.encode(type);
+  out.add(typeBytes);
+  out.add(data);
+  final crcInput = <int>[...typeBytes, ...data];
+  final crcBuf = ByteData(4)..setUint32(0, _crc32(crcInput));
+  out.add(crcBuf.buffer.asUint8List());
+  return out.toBytes();
+}
+
+/// Renders an authentic handwritten cursive fountain-pen calligraphy signature as a transparent RGBA PNG.
+Uint8List _renderHandwrittenSignaturePng(String seedName) {
+  const w = 420;
+  const h = 120;
+  final rgba = Uint8List(w * h * 4);
+
+  const inkR = 15;
+  const inkG = 45;
+  const inkB = 107;
+
+  void blendPixel(int x, int y, double alpha) {
+    if (x < 0 || x >= w || y < 0 || y >= h || alpha <= 0) return;
+    final idx = (y * w + x) * 4;
+    final a = (alpha.clamp(0.0, 1.0) * 255).round();
+    if (a > rgba[idx + 3]) {
+      rgba[idx] = inkR;
+      rgba[idx + 1] = inkG;
+      rgba[idx + 2] = inkB;
+      rgba[idx + 3] = a;
+    }
+  }
+
+  void drawDot(double cx, double cy, double r) {
+    final minX = (cx - r - 1).floor();
+    final maxX = (cx + r + 1).ceil();
+    final minY = (cy - r - 1).floor();
+    final maxY = (cy + r + 1).ceil();
+    for (var py = minY; py <= maxY; py++) {
+      for (var px = minX; px <= maxX; px++) {
+        final d = math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+        if (d <= r + 0.9) {
+          final a = d <= r - 0.4 ? 0.94 : ((r + 0.9 - d) / 1.3).clamp(0.0, 0.94);
+          blendPixel(px, py, a);
+        }
+      }
+    }
+  }
+
+  void drawSmooth(List<(double, double, double)> pts, double scaleW) {
+    if (pts.length < 2) return;
+    double sx(double x) => (x / 520.0) * w;
+    double sy(double y) => (y / 160.0) * h;
+    for (var i = 1; i < pts.length; i++) {
+      final p0 = pts[i - 1];
+      final p1 = pts[i];
+      final prev = i > 1 ? pts[i - 2] : p0;
+      final next = i + 1 < pts.length ? pts[i + 1] : p1;
+      final x0 = sx(p0.$1);
+      final y0 = sy(p0.$2);
+      final x1 = sx(p1.$1);
+      final y1 = sy(p1.$2);
+      final c1x = x0 + (x1 - sx(prev.$1)) / 6.0;
+      final c1y = y0 + (y1 - sy(prev.$2)) / 6.0;
+      final c2x = x1 - (sx(next.$1) - x0) / 6.0;
+      final c2y = y1 - (sy(next.$2) - y0) / 6.0;
+      final dist = math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+      final steps = math.max(10, (dist * 1.8).ceil());
+      for (var s = 0; s <= steps; s++) {
+        final t = s / steps;
+        final mt = 1.0 - t;
+        final bx = mt * mt * mt * x0 + 3 * mt * mt * t * c1x + 3 * mt * t * t * c2x + t * t * t * x1;
+        final by = mt * mt * mt * y0 + 3 * mt * mt * t * c1y + 3 * mt * t * t * c2y + t * t * t * y1;
+        final r = ((p0.$3 + (p1.$3 - p0.$3) * t) * scaleW) * 0.52;
+        drawDot(bx, by, r);
+      }
+    }
+  }
+
+  final clean = (seedName.trim().isEmpty ? 'GENSOLAR' : seedName.trim()).toUpperCase();
+  var hash = 2166136261;
+  for (var i = 0; i < clean.length; i++) {
+    hash ^= clean.codeUnitAt(i);
+    hash = (hash * 16777619) & 0x7FFFFFFF;
+  }
+  double rand(int n) {
+    final v = math.sin(hash * 0.0017 + n * 12.9898) * 43758.5453;
+    return v - v.floorToDouble();
+  }
+
+  final capTopY = 20.0 + rand(1) * 10.0;
+  final capLoopW = 28.0 + rand(2) * 10.0;
+  final initPts = <(double, double, double)>[
+    (46, 108, 2.4),
+    (34, 94, 3.0),
+    (26, 66, 3.6),
+    (40, capTopY + 12, 3.9),
+    (64 + capLoopW * 0.4, capTopY, 3.1),
+    (74 + capLoopW * 0.5, capTopY + 24, 2.5),
+    (52, 64, 3.6),
+    (36, 96, 4.1),
+    (56, 104, 3.1),
+    (84, 84, 2.5),
+  ];
+
+  final bodyPts = <(double, double, double)>[(80, 86, 2.4)];
+  var cx = 86.0;
+  final peakCount = 11 + (rand(3) * 4).floor();
+  final tallIdx1 = 2 + (rand(4) * 2).floor();
+  final descIdx = 5 + (rand(5) * 2).floor();
+  final tallIdx2 = 8 + (rand(6) * 2).floor();
+
+  for (var i = 0; i < peakCount; i++) {
+    final stepX = 16.0 + rand(10 + i) * 9.0;
+    final baseY = 92.0 + (rand(30 + i) - 0.5) * 7.0;
+    if (i == tallIdx1 || i == tallIdx2) {
+      bodyPts.add((cx + stepX * 0.45, 34.0 + rand(50 + i) * 12.0, 2.2));
+      bodyPts.add((cx + stepX * 0.72, 28.0 + rand(60 + i) * 10.0, 2.0));
+      bodyPts.add((cx + stepX * 0.55, 62.0, 3.5));
+      bodyPts.add((cx + stepX, baseY, 3.1));
+    } else if (i == descIdx) {
+      bodyPts.add((cx + stepX * 0.35, 74.0, 2.5));
+      bodyPts.add((cx + stepX * 0.52, 126.0 + rand(70 + i) * 10.0, 3.3));
+      bodyPts.add((cx + stepX * 0.28, 132.0 + rand(75 + i) * 6.0, 2.1));
+      bodyPts.add((cx + stepX * 0.95, 86.0, 2.3));
+    } else {
+      final crestH = 14.0 + rand(80 + i) * 15.0;
+      bodyPts.add((cx + stepX * 0.42, baseY - crestH, 2.2));
+      bodyPts.add((cx + stepX, baseY, 3.2));
+    }
+    cx += stepX;
+  }
+  bodyPts.add((cx + 22, 80.0 - rand(95) * 10.0, 2.4));
+  bodyPts.add((cx + 52, 72.0 - rand(96) * 8.0, 1.8));
+  bodyPts.add((cx + 74, 68.0, 1.3));
+
+  final flourishEnd = math.min(488.0, cx + 62.0);
+  final flourish = <(double, double, double)>[
+    (54, 124, 1.8),
+    (145, 117, 2.8),
+    (255, 114, 2.5),
+    (flourishEnd * 0.86, 116, 2.0),
+    (flourishEnd, 110, 1.3),
+  ];
+
+  final crossX = 86.0 + tallIdx1 * 20.0;
+  final accent = <(double, double, double)>[
+    (crossX - 18, 52, 2.0),
+    (crossX + 26, 46, 2.5),
+    (crossX + 58, 43, 1.6),
+  ];
+
+  drawSmooth(initPts, 0.85);
+  drawSmooth(bodyPts, 0.82);
+  drawSmooth(flourish, 0.72);
+  drawSmooth(accent, 0.7);
+
+  final rawRows = BytesBuilder(copy: false);
+  for (var y = 0; y < h; y++) {
+    rawRows.addByte(0); // filter type None
+    rawRows.add(Uint8List.sublistView(rgba, y * w * 4, (y + 1) * w * 4));
+  }
+  final compressed = ZLibEncoder().encode(rawRows.toBytes());
+
+  final ihdr = ByteData(13)
+    ..setUint32(0, w)
+    ..setUint32(4, h)
+    ..setUint8(8, 8) // bit depth
+    ..setUint8(9, 6) // RGBA
+    ..setUint8(10, 0)
+    ..setUint8(11, 0)
+    ..setUint8(12, 0);
+
+  final png = BytesBuilder(copy: false);
+  png.add(const [137, 80, 78, 71, 13, 10, 26, 10]);
+  png.add(_pngChunk('IHDR', ihdr.buffer.asUint8List()));
+  png.add(_pngChunk('IDAT', compressed));
+  png.add(_pngChunk('IEND', const <int>[]));
+  return png.toBytes();
+}
+
+String _inlineRelImageXml(String relId, int docId, String name, int cx, int cy, {String align = 'left'}) =>
+    '<w:p><w:pPr><w:spacing w:before="0" w:after="20"/><w:jc w:val="$align"/></w:pPr>'
+    '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+    '<wp:extent cx="$cx" cy="$cy"/><wp:docPr id="$docId" name="$name"/>'
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+    '<pic:pic><pic:nvPicPr><pic:cNvPr id="$docId" name="$name"/><pic:cNvPicPr/></pic:nvPicPr>'
+    '<pic:blipFill><a:blip r:embed="$relId"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm>'
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+    '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+
+String _signatureTable(String custName) {
   const c1 = 3360;
   const c2 = 4418;
   const c3 = _textWidth - c1 - c2;
@@ -199,8 +410,8 @@ String _signatureTable(String repName, String custName) {
   b.write('<w:tr>');
   b.write(_tc(_para('For GENESIS POWERONICS INDIA PVT. LTD.', bold: true, size: 16, color: _ink, after: 0), c1, fill: _cellShade));
   b.write(_tc(
-    _para(repName, bold: true, italic: true, size: 28, color: _sigInk, font: 'Georgia', after: 20) +
-        _para('$repName — Authorized Signatory (GENSOLAR)', size: 14, color: _grayLabel, after: 0),
+    _inlineRelImageXml('rIdSig', 3, 'Authorized Signature', 1620000, 462857, align: 'left') +
+        _para('Authorized Signatory (GENSOLAR)', bold: true, size: 14, color: _slate, after: 0),
     c2,
   ));
   b.write(_tc(
@@ -467,22 +678,33 @@ Uint8List buildQuotationDocx(
     body.write(_bullet(b, marker: '-  ', left: 260, size: 15));
   }
   body.write(_greenBar('TERMS & CONDITIONS'));
-  body.write(_para('Warranty Details', bold: true, size: 16, color: _green, after: 30));
-  body.write(_para('Solar PV Modules:', bold: true, size: 16, color: _ink, after: 25));
+  body.write(_para('1. Warranty Details', bold: true, size: 16, color: _green, after: 25));
+  body.write(_para('Solar PV Modules:', bold: true, size: 15, color: _ink, after: 20));
   for (final b in _kPage6ModuleSubs) {
-    body.write(_bullet(b, left: 400, size: 15));
+    body.write(_bullet(b, left: 380, size: 14));
   }
-  for (final b in _kPage6TermsBullets) {
-    body.write(_bullet(b, left: 260, size: 15));
+  for (final b in _kPage6WarrantyBullets) {
+    body.write(_bullet(b, left: 250, size: 14));
   }
+  body.write(_para('2. Warranty Exclusions', bold: true, size: 16, color: _green, before: 40, after: 20));
+  for (final b in _kPage6ExclusionsBullets) {
+    body.write(_bullet(b, left: 250, size: 14));
+  }
+  body.write(_para('3. Client Responsibilities', bold: true, size: 16, color: _green, before: 40, after: 20));
+  for (final b in _kPage6ClientRespBullets) {
+    body.write(_bullet(b, left: 250, size: 14));
+  }
+  body.write(_para('4. General, Force Majeure & Confidentiality Clauses', bold: true, size: 16, color: _green, before: 40, after: 20));
   for (final b in _kPage7ClosingBullets) {
-    body.write(_bullet(b, left: 260, size: 15));
+    body.write(_bullet(b, left: 250, size: 14));
   }
 
   // =========================================================================
-  // PAGE 5 (QUICK) / PAGE 7 (FULL) — (PAYMENT TERMS in Quick | SITE IMAGES in Full) + CONTACT & STAMP/SIGN
+  // PAGE 5 (QUICK) / PAGE 7 (FULL) — (PAYMENT TERMS + HIGHLIGHTS in Quick | SITE IMAGES in Full) + CONTACT & STAMP/SIGN
   // =========================================================================
   if (isQuick) {
+    final lifetime25Yr = q.yearly.isNotEmpty ? q.yearly.last.cumulativeSavings : q.annualSavings * 25.0;
+    final paybackStr = q.payback != null ? '${q.payback!.toStringAsFixed(1)} Years' : '3.5 - 4.0 Years';
     body.write(_greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE', pageBreakBefore: true));
     body.write(_table(
       const ['Milestone', 'Payment %', 'Amount (INR)'],
@@ -491,7 +713,15 @@ Uint8List buildQuotationDocx(
       rightCols: const {1, 2},
       fontSize: 15,
     ));
-    body.write(_para('Note: Payments are to be made as per project milestones. Any additional civil or electrical work (if required) will be charged separately.', size: 14, align: 'center', before: 50, after: 60));
+    body.write(_para('Note: Payments are to be made as per project milestones. Any additional civil or electrical work (if required) will be charged separately.', size: 14, align: 'center', before: 45, after: 50));
+    body.write(_greenBar('SYSTEM & PERFORMANCE HIGHLIGHTS'));
+    body.write(_kvTable([
+      ['Solar System Capacity', '$kwStr kW $stdNice (${p.systemType}, ${p.phaseType})'],
+      ['Modules & Inverter', '${p.panelCount} x ${p.panelWp} Wp Tier-1 Bifacial | $kwStr kW Polycab / Solis Wi-Fi'],
+      ['Est. Generation & Savings', '$dailyAvg kWh/day (~${groupIndian(monthlyAvg)} kWh/mo) | ${rs(q.annualSavings)}/year'],
+      ['Payback & 25-Year Savings', '$paybackStr | Est. 25-Yr Savings: ${rs(lifetime25Yr)}'],
+      ['Subsidy & Net Investment', '${q.subsidy > 0 ? 'PM Surya Ghar: ${rs(q.subsidy)}' : 'Standard Commercial / Non-DCR'} | Net Payable: ${rs(q.netPayable)}'],
+    ]));
   } else {
     body.write(_greenBar('SITE IMAGES - BEFORE & AFTER', pageBreakBefore: true));
     body.write(_table(
@@ -510,7 +740,7 @@ Uint8List buildQuotationDocx(
     ['Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'],
   ]));
   body.write(_para('', before: 50, after: 20));
-  body.write(_signatureTable(repName, custName));
+  body.write(_signatureTable(custName));
 
   // Header & Footer with official Gensolar letterhead images
   const pageW = 6462000;
@@ -564,6 +794,7 @@ Uint8List buildQuotationDocx(
       '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
       '<Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>'
       '<Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+      '<Relationship Id="rIdSig" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/signature.png"/>'
       '</Relationships>';
 
   String imgRels(String file) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -590,6 +821,7 @@ Uint8List buildQuotationDocx(
   addText('word/_rels/footer1.xml.rels', imgRels('letterhead-footer.png'));
   addBin('word/media/letterhead-header.png', header);
   addBin('word/media/letterhead-footer.png', footer);
+  addBin('word/media/signature.png', _renderHandwrittenSignaturePng(repName));
 
   final encoded = ZipEncoder().encode(archive);
   return Uint8List.fromList(encoded ?? const <int>[]);

@@ -70,9 +70,7 @@ Future<String> shareSavedPdfBytes(Uint8List bytes, String filename) async {
   try {
     await Printing.sharePdf(bytes: bytes, filename: filename);
   } catch (_) {
-    if (!kIsWeb && saved.isNotEmpty) {
-      await OpenFilex.open(saved);
-    }
+    if (!kIsWeb && saved.isNotEmpty) await OpenFilex.open(saved);
   }
   return saved;
 }
@@ -80,15 +78,13 @@ Future<String> shareSavedPdfBytes(Uint8List bytes, String filename) async {
 /// Saves and shares already-built Word (.docx) bytes.
 Future<String> shareSavedDocxBytes(Uint8List bytes, String filename, {String subject = 'Gensolar Quotation'}) async {
   final saved = await keepQuotationFile(filename, bytes);
+  final file = saved.isNotEmpty
+      ? XFile(saved, mimeType: _docxMime, name: filename)
+      : XFile.fromData(bytes, mimeType: _docxMime, name: filename);
   try {
-    final file = saved.isNotEmpty
-        ? XFile(saved, mimeType: _docxMime, name: filename)
-        : XFile.fromData(bytes, mimeType: _docxMime, name: filename);
     await Share.shareXFiles([file], subject: subject, text: subject);
   } catch (_) {
-    if (!kIsWeb && saved.isNotEmpty) {
-      await OpenFilex.open(saved);
-    }
+    if (!kIsWeb && saved.isNotEmpty) await OpenFilex.open(saved);
   }
   return saved;
 }

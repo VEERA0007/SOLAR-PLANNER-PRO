@@ -20,7 +20,7 @@ const _borderDark = PdfColor.fromInt(0xFF94A3B8);
 const _cellShade = PdfColor.fromInt(0xFFF4F7F9);
 const _zebra = PdfColor.fromInt(0xFFF8FAFC);
 const _bankFill = PdfColor.fromInt(0xFFF0FDF4);
-const _coverBgMask = PdfColor.fromInt(0xFFF7F8F9);
+const _coverBgMask = PdfColor.fromInt(0xFFF2F2F2);
 const _stampInk = PdfColor.fromInt(0xFF1E3A8A);
 const _sigInk = PdfColor.fromInt(0xFF0F2D6B);
 const _barGrey = PdfColor.fromInt(0xFF94A3B8);
@@ -38,52 +38,59 @@ const String _kPage3BankLine =
     'Bank Details: A/C Name: GENESIS POWERONICS INDIA PRIVATE LIMITED, Bank: SBI BANK A/c No: 35164436676, IFSC Code: SBIN0013270. Branch: CITY CENTER, BANJARAHILLS, HYDERABAD. GSTIN: 36AACCG6182G1ZK';
 
 const List<String> _kScopeGenSolar = [
-  'Detailed site survey, rooftop shadow assessment and south-facing solar PV engineering design.',
-  'Supply of the modules, inverter, mounting structure and balance of system listed in Annexures A to C and the BOM, with serial warranty certificates.',
-  'Design, fabrication and installation of the hot-dip galvanized (HDGI) module mounting structure.',
-  'Complete DC and AC electrical balance-of-system installation and wiring.',
-  'Dedicated earthing pits (AC, DC and lightning) and ESE / multi-spike lightning arrestor installation.',
-  'End-to-end DISCOM feasibility approval, CEIG (if applicable) and bi-directional net metering liaison.',
-  'Testing, commissioning, synchronization with the utility grid and mobile monitoring app handover.',
-  'PM Surya Ghar Muft Bijli Yojana National Portal registration, inspection upload and subsidy claim filing (for eligible DCR systems).',
-  'Post-commissioning user orientation, as-built documentation and scheduled O&M support.',
+  'Detailed site survey, rooftop shadow assessment, load evaluation and south-facing solar PV engineering layout.',
+  'Supply of Tier-1 solar PV modules, inverter, mounting structure and Balance of System (Annexures A to C & BOM) with serial warranty certificates.',
+  'Safe packing, transit insurance, material delivery to site and rooftop hoisting/handling of all supplied solar equipment.',
+  'Design, fabrication and installation of hot-dip galvanized (HDGI) module mounting structure with chemical anchor grouting & epoxy waterproofing at leg bases.',
+  'Complete DC & AC electrical BOS installation including UV-resistant solar cables, conduits, ACDB, DCDB, SPDs, MCBs and safety isolators.',
+  'Installation of 3 dedicated chemical copper-bonded earthing pits (AC, DC & Lightning) with pit covers and ESE / multi-spike lightning arrestor.',
+  'End-to-end DISCOM technical feasibility, CEIG inspection (if applicable) and bi-directional net-metering liaison and approvals.',
+  'Pre-commissioning electrical safety checks (insulation resistance, open-circuit voltage, earthing continuity) and utility grid synchronization.',
+  'PM Surya Ghar Muft Bijli Yojana National Portal registration, installation upload and DBT subsidy claim filing (for eligible residential DCR systems).',
+  'Wi-Fi cloud monitoring app onboarding, single-line diagram (SLD), warranty dossiers and as-built handover documentation.',
+  'Post-commissioning owner orientation, 2-year workmanship warranty and responsive after-sales O&M support.',
 ];
 
 const List<String> _kScopeClient = [
-  'Providing clear, obstruction-free rooftop access, ladder / stairway entry and safe material storage during execution.',
-  'Providing construction water and single / three-phase power supply on site during installation and testing.',
-  'Ensuring rooftop structural soundness and completing any pre-existing civil waterproofing before MMS installation.',
-  'Furnishing timely KYC, latest electricity bill (USC / service no.), ownership proof and bank details for the DISCOM and the PM Surya Ghar portal.',
-  'Paying statutory DISCOM application, net-meter cost or load enhancement charges (where billed directly by the DISCOM to the consumer).',
-  'Providing active home Wi-Fi / internet connectivity near the inverter location for continuous cloud monitoring.',
+  'Providing clear, obstruction-free rooftop access, stairway/ladder entry and safe lockable material storage during execution.',
+  'Providing construction water and single / three-phase power supply on site during fabrication, installation and testing.',
+  'Ensuring rooftop structural soundness and completing any pre-existing civil repairs or waterproofing prior to MMS installation.',
+  'Furnishing timely KYC, latest electricity bill (USC / service no.), ownership proof and DBT bank mandate for DISCOM & PM Surya Ghar portal.',
+  'Paying statutory DISCOM application, bi-directional meter cost or sanctioned load enhancement fees (where billed directly by DISCOM).',
+  'Providing continuous home Wi-Fi / internet connectivity near the inverter location for real-time cloud generation monitoring.',
+  'Ensuring periodic cleaning of solar PV modules and maintaining a shadow-free rooftop for optimal energy generation.',
 ];
 
 const List<String> _kPage6ModuleSubs = [
-  '5 years for material.',
+  '5 years for material & workmanship (12 years manufacturer product warranty on Tier-1 DCR/Non-DCR modules).',
   '10 years limited warranty of 90% power output.',
   '25 years limited linear performance warranty of 80% power output.',
 ];
 
-const List<String> _kPage6TermsBullets = [
-  "Inverter: 8 years manufacturer's warranty.",
-  'BOM Materials: 1 year warranty.',
-  'Workmanship: 2 years installation warranty by Gen Solar.',
-  'Warranty begins from the date of commissioning.',
-  'Damage due to misuse, poor maintenance, abnormal service, or unauthorized tampering.',
-  'Electrical faults arising from local grid issues.',
-  'Exposure to abnormal environmental conditions (acid rain, unprecedented heavy winds, floods, etc.).',
-  'Provide site access and ensure readiness before project commencement.',
-  'Carry out civil works if required (trenching, foundations, fencing, drainage, etc.).',
-  'Provide internet connectivity at the inverter location for monitoring.',
-  'Ensure regular cleaning of solar panels for optimum performance.',
-  'Support with permits, approvals, and statutory clearances.',
+const List<String> _kPage6WarrantyBullets = [
+  "Inverter: 8 years manufacturer's warranty (as per OEM terms).",
+  'BOM Materials: 1 year standard warranty; Workmanship: 2 years installation warranty by Gen Solar.',
+  'All warranties commence from the official date of system commissioning.',
+];
+
+const List<String> _kPage6ExclusionsBullets = [
+  'Damage due to misuse, negligence, poor maintenance, abnormal service, or unauthorized third-party tampering.',
+  'Electrical faults, surges, or tripping arising from unstable local grid supply or customer-side internal wiring.',
+  'Exposure to abnormal environmental conditions (acid rain, cyclones, unprecedented heavy winds, floods, lightning strikes, etc.).',
+];
+
+const List<String> _kPage6ClientRespBullets = [
+  'Provide unhindered site access, utility power/water and rooftop readiness before project commencement.',
+  'Carry out non-standard civil works if required (trenching, deep foundations, fencing, roof drainage, parapet repairs, etc.).',
+  'Provide continuous internet connectivity at the inverter location and ensure regular solar panel cleaning for optimum yield.',
+  'Support with timely consumer signatures, permits, society NOCs, DISCOM approvals and statutory clearances.',
 ];
 
 const List<String> _kPage7ClosingBullets = [
-  'Project commissioning dates may vary as per state-wise net-metering policy.',
-  'Client shall provide Road Permit directly to the material vendor, if applicable.',
-  'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or any other unforeseeable events beyond its control.',
-  'All information shared by Gen Solar during tendering or project execution is strictly confidential and may not be disclosed, reproduced, or circulated without written permission.',
+  'Project commissioning dates may vary as per state-wise DISCOM net-metering policy and inspection schedules.',
+  'Client shall provide Road Permit / e-Way support directly to the material vendor, if applicable.',
+  'Gen Solar shall not be held responsible for delays caused by natural calamities, wars, strikes, embargoes, or unforeseeable Force Majeure events.',
+  'All engineering & commercial information shared by Gen Solar is strictly confidential and may not be disclosed, reproduced, or circulated without written permission.',
 ];
 
 String _dateDmy(String raw) {
@@ -134,7 +141,6 @@ Future<Uint8List> buildQuotationPdf(
   final fReg = pw.Font.helvetica();
   final fBold = pw.Font.helveticaBold();
   final fMono = pw.Font.courierBold();
-  final fSig = pw.Font.timesBoldItalic();
 
   // Whole-number kW everywhere in PDF (5 KW, 6 KW — never 5.4 or 6.2)
   final kwInt = math.max(1, q.capacityKwp.round());
@@ -291,9 +297,124 @@ Future<Uint8List> buildQuotationPdf(
     );
   }
 
-  /// 2-row Signature Table with GENSOLAR Stamp + Logged-in Person Name in Signature Format.
+  /// Authentic handwritten cursive fountain-pen calligraphy signature (vector ink strokes — NOT plain typed name text).
+  pw.Widget handwrittenSignatureWidget(String seedName, {double width = 166, double height = 48}) {
+    final clean = (seedName.trim().isEmpty ? 'GENSOLAR' : seedName.trim()).toUpperCase();
+    var h = 2166136261;
+    for (var i = 0; i < clean.length; i++) {
+      h ^= clean.codeUnitAt(i);
+      h = (h * 16777619) & 0x7FFFFFFF;
+    }
+    double rand(int n) {
+      final v = math.sin(h * 0.0017 + n * 12.9898) * 43758.5453;
+      return v - v.floorToDouble();
+    }
+
+    final capTopY = 20.0 + rand(1) * 10.0;
+    final capLoopW = 28.0 + rand(2) * 10.0;
+    final initPts = <(double, double, double)>[
+      (46, 108, 1.3),
+      (34, 94, 1.7),
+      (26, 66, 2.0),
+      (40, capTopY + 12, 2.2),
+      (64 + capLoopW * 0.4, capTopY, 1.8),
+      (74 + capLoopW * 0.5, capTopY + 24, 1.5),
+      (52, 64, 2.1),
+      (36, 96, 2.3),
+      (56, 104, 1.8),
+      (84, 84, 1.4),
+    ];
+
+    final bodyPts = <(double, double, double)>[(80, 86, 1.4)];
+    var cx = 86.0;
+    final peakCount = 11 + (rand(3) * 4).floor();
+    final tallIdx1 = 2 + (rand(4) * 2).floor();
+    final descIdx = 5 + (rand(5) * 2).floor();
+    final tallIdx2 = 8 + (rand(6) * 2).floor();
+
+    for (var i = 0; i < peakCount; i++) {
+      final stepX = 16.0 + rand(10 + i) * 9.0;
+      final baseY = 92.0 + (rand(30 + i) - 0.5) * 7.0;
+      if (i == tallIdx1 || i == tallIdx2) {
+        bodyPts.add((cx + stepX * 0.45, 34.0 + rand(50 + i) * 12.0, 1.3));
+        bodyPts.add((cx + stepX * 0.72, 28.0 + rand(60 + i) * 10.0, 1.15));
+        bodyPts.add((cx + stepX * 0.55, 62.0, 2.0));
+        bodyPts.add((cx + stepX, baseY, 1.8));
+      } else if (i == descIdx) {
+        bodyPts.add((cx + stepX * 0.35, 74.0, 1.4));
+        bodyPts.add((cx + stepX * 0.52, 126.0 + rand(70 + i) * 10.0, 1.9));
+        bodyPts.add((cx + stepX * 0.28, 132.0 + rand(75 + i) * 6.0, 1.2));
+        bodyPts.add((cx + stepX * 0.95, 86.0, 1.35));
+      } else {
+        final crestH = 14.0 + rand(80 + i) * 15.0;
+        bodyPts.add((cx + stepX * 0.42, baseY - crestH, 1.25));
+        bodyPts.add((cx + stepX, baseY, 1.85));
+      }
+      cx += stepX;
+    }
+    bodyPts.add((cx + 22, 80.0 - rand(95) * 10.0, 1.4));
+    bodyPts.add((cx + 52, 72.0 - rand(96) * 8.0, 1.05));
+    bodyPts.add((cx + 74, 68.0, 0.75));
+
+    final flourishEnd = math.min(488.0, cx + 62.0);
+    final flourish = <(double, double, double)>[
+      (54, 124, 1.0),
+      (145, 117, 1.65),
+      (255, 114, 1.45),
+      (flourishEnd * 0.86, 116, 1.15),
+      (flourishEnd, 110, 0.75),
+    ];
+
+    final crossX = 86.0 + tallIdx1 * 20.0;
+    final accent = <(double, double, double)>[
+      (crossX - 18, 52, 1.15),
+      (crossX + 26, 46, 1.4),
+      (crossX + 58, 43, 0.9),
+    ];
+
+    return pw.CustomPaint(
+      size: PdfPoint(width, height),
+      painter: (PdfGraphics canvas, PdfPoint size) {
+        double sx(double x) => (x / 520.0) * size.x;
+        double sy(double y) => size.y - (y / 160.0) * size.y;
+
+        void drawSmooth(List<(double, double, double)> pts, double scaleW) {
+          if (pts.length < 2) return;
+          canvas
+            ..setStrokeColor(_sigInk)
+            ..setLineCap(PdfLineCap.round)
+            ..setLineJoin(PdfLineJoin.round);
+          for (var i = 1; i < pts.length; i++) {
+            final p0 = pts[i - 1];
+            final p1 = pts[i];
+            final prev = i > 1 ? pts[i - 2] : p0;
+            final next = i + 1 < pts.length ? pts[i + 1] : p1;
+            final x0 = sx(p0.$1);
+            final y0 = sy(p0.$2);
+            final x1 = sx(p1.$1);
+            final y1 = sy(p1.$2);
+            final c1x = x0 + (x1 - sx(prev.$1)) / 6.0;
+            final c1y = y0 + (y1 - sy(prev.$2)) / 6.0;
+            final c2x = x1 - (sx(next.$1) - x0) / 6.0;
+            final c2y = y1 - (sy(next.$2) - y0) / 6.0;
+            canvas
+              ..setLineWidth(((p0.$3 + p1.$3) * 0.5) * scaleW)
+              ..moveTo(x0, y0)
+              ..curveTo(c1x, c1y, c2x, c2y, x1, y1)
+              ..strokePath();
+          }
+        }
+
+        drawSmooth(initPts, 1.0);
+        drawSmooth(bodyPts, 0.96);
+        drawSmooth(flourish, 0.84);
+        drawSmooth(accent, 0.82);
+      },
+    );
+  }
+
+  /// 2-row Signature Table with GENSOLAR Stamp + Handwritten Cursive Signature.
   pw.Widget signatureBlock({double companyH = 82, double clientH = 56}) {
-    final sigFontSize = repName.length > 22 ? 12.5 : (repName.length > 16 ? 14.5 : 17.0);
     return pw.Table(
       border: pw.TableBorder.all(color: _border, width: 0.55),
       columnWidths: const {
@@ -323,12 +444,11 @@ Future<Uint8List> buildQuotationPdf(
                       mainAxisAlignment: pw.MainAxisAlignment.center,
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
-                        t(repName, size: sigFontSize, font: fSig, color: _sigInk),
-                        pw.SizedBox(height: 2),
-                        pw.Container(width: 130, height: 0.9, color: _sigInk),
-                        pw.SizedBox(height: 4),
-                        t(repName, size: 7.8, weight: pw.FontWeight.bold, color: _slate),
-                        t('Authorized Signatory (GENSOLAR)', size: 7.0, color: _grayLabel),
+                        handwrittenSignatureWidget(repName, width: 168, height: 48),
+                        pw.SizedBox(height: 1),
+                        pw.Container(width: 152, height: 0.75, color: _sigInk),
+                        pw.SizedBox(height: 3.5),
+                        t('Authorized Signatory (GENSOLAR)', size: 7.5, weight: pw.FontWeight.bold, color: _slate),
                       ],
                     ),
                   ),
@@ -456,11 +576,11 @@ Future<Uint8List> buildQuotationPdf(
                 ),
               if (isQuick)
                 pw.Positioned(
-                  left: 294,
-                  top: 368,
+                  left: 306,
+                  top: 374,
                   child: pw.Container(
-                    width: 285,
-                    height: 132,
+                    width: 260,
+                    height: 118,
                     color: _coverBgMask,
                     alignment: pw.Alignment.center,
                     child: t('PROPOSAL', size: 32, weight: pw.FontWeight.bold, color: _green),
@@ -709,33 +829,43 @@ Future<Uint8List> buildQuotationPdf(
     ),
   );
 
-  // Shared builder for Scope of Work + ALL Terms & Conditions (including all 4 closing points) on Page 4 (Quick) / Page 6 (Full)
+  // Shared builder for Complete Scope of Work (11+7 points) + Structured 4-Section Terms & Conditions on Page 4 (Quick) / Page 6 (Full)
   void addScopeAndTermsPage(int pageNum) {
     addLetterheadPage(
       pageNum,
       pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          greenBar('SCOPE OF WORK', padV: 3.6),
-          pw.SizedBox(height: 4),
-          t('A. Handled by Gen Solar (Turnkey EPC)', size: 8.1, weight: pw.FontWeight.bold, color: _green),
-          pw.SizedBox(height: 3),
-          for (final b in _kScopeGenSolar) dashBullet(b, size: 7.35, bottom: 1.9, lineSpacing: 1.15),
-          pw.SizedBox(height: 4),
-          t('B. Handled by Client', size: 8.1, weight: pw.FontWeight.bold, color: _green),
-          pw.SizedBox(height: 3),
-          for (final b in _kScopeClient) dashBullet(b, size: 7.35, bottom: 1.9, lineSpacing: 1.15),
-          pw.SizedBox(height: 5),
-          greenBar('TERMS & CONDITIONS', padV: 3.6),
-          pw.SizedBox(height: 4),
-          t('Warranty Details', size: 7.8, weight: pw.FontWeight.bold, color: _green),
-          pw.SizedBox(height: 2),
-          t('Solar PV Modules:', size: 7.45, weight: pw.FontWeight.bold, color: _ink),
-          pw.SizedBox(height: 2),
-          for (final b in _kPage6ModuleSubs) dotBullet(b, leftPad: 18, size: 7.3, bottom: 1.8),
+          greenBar('SCOPE OF WORK', padV: 2.8),
+          pw.SizedBox(height: 3.5),
+          t('A. Handled by Gen Solar (Turnkey EPC)', size: 7.6, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 2.2),
+          for (final b in _kScopeGenSolar) dashBullet(b, size: 6.75, bottom: 1.55, lineSpacing: 1.12),
+          pw.SizedBox(height: 3.5),
+          t('B. Handled by Client', size: 7.6, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 2.2),
+          for (final b in _kScopeClient) dashBullet(b, size: 6.75, bottom: 1.55, lineSpacing: 1.12),
+          pw.SizedBox(height: 4.5),
+          greenBar('TERMS & CONDITIONS', padV: 2.8),
+          pw.SizedBox(height: 3.5),
+          t('1. Warranty Details', size: 7.45, weight: pw.FontWeight.bold, color: _green),
           pw.SizedBox(height: 1.5),
-          for (final b in _kPage6TermsBullets) dotBullet(b, leftPad: 6, size: 7.3, bottom: 1.85, lineSpacing: 1.15),
-          for (final b in _kPage7ClosingBullets) dotBullet(b, leftPad: 6, size: 7.3, bottom: 1.85, lineSpacing: 1.15),
+          t('Solar PV Modules:', size: 7.0, weight: pw.FontWeight.bold, color: _ink),
+          pw.SizedBox(height: 1.2),
+          for (final b in _kPage6ModuleSubs) dotBullet(b, leftPad: 16, size: 6.7, bottom: 1.35, lineSpacing: 1.1),
+          for (final b in _kPage6WarrantyBullets) dotBullet(b, leftPad: 6, size: 6.7, bottom: 1.35, lineSpacing: 1.1),
+          pw.SizedBox(height: 2.5),
+          t('2. Warranty Exclusions', size: 7.45, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 1.5),
+          for (final b in _kPage6ExclusionsBullets) dotBullet(b, leftPad: 6, size: 6.7, bottom: 1.35, lineSpacing: 1.1),
+          pw.SizedBox(height: 2.5),
+          t('3. Client Responsibilities', size: 7.45, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 1.5),
+          for (final b in _kPage6ClientRespBullets) dotBullet(b, leftPad: 6, size: 6.7, bottom: 1.35, lineSpacing: 1.1),
+          pw.SizedBox(height: 2.5),
+          t('4. General, Force Majeure & Confidentiality Clauses', size: 7.45, weight: pw.FontWeight.bold, color: _green),
+          pw.SizedBox(height: 1.5),
+          for (final b in _kPage7ClosingBullets) dotBullet(b, leftPad: 6, size: 6.7, bottom: 1.35, lineSpacing: 1.1),
         ],
       ),
     );
@@ -743,41 +873,52 @@ Future<Uint8List> buildQuotationPdf(
 
   if (isQuick) {
     // =========================================================================
-    // QUICK MODE PAGE 4 OF 5 — SCOPE OF WORK + ALL TERMS & CONDITIONS
+    // QUICK MODE PAGE 4 OF 5 — COMPLETE SCOPE OF WORK + ALL TERMS & CONDITIONS
     // =========================================================================
     addScopeAndTermsPage(4);
 
     // =========================================================================
-    // QUICK MODE PAGE 5 OF 5 — PAYMENT TERMS + CONTACT & STAMP/SIGN (REALIGNED ZERO GAP)
+    // QUICK MODE PAGE 5 OF 5 — PAYMENT TERMS + HIGHLIGHTS + CONTACT & STAMP/SIGN
     // =========================================================================
+    final lifetime25Yr = q.yearly.isNotEmpty ? q.yearly.last.cumulativeSavings : q.annualSavings * 25.0;
+    final paybackStr = q.payback != null ? '${q.payback!.toStringAsFixed(1)} Years' : '3.5 - 4.0 Years';
     addLetterheadPage(
       5,
       pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE', padV: 5.0),
-          pw.SizedBox(height: 16),
+          greenBar('PAYMENT TERMS AND PROJECT EXECUTION TIMELINE', padV: 4.5),
+          pw.SizedBox(height: 10),
           if (payMemory != null) ...[
-            pw.Center(child: pw.Image(payMemory, width: 500, height: 118, fit: pw.BoxFit.contain)),
-            pw.SizedBox(height: 10),
+            pw.Center(child: pw.Image(payMemory, width: 498, height: 102, fit: pw.BoxFit.contain)),
+            pw.SizedBox(height: 7),
           ],
           pw.Center(
             child: t(
               'Note: Payments are to be made as per project milestones. Any additional civil or electrical work (if required) will be charged separately.',
-              size: 8.4,
+              size: 8.1,
               color: _slate,
               align: pw.TextAlign.center,
             ),
           ),
-          pw.SizedBox(height: 28),
-          greenBar('CONTACT AND NEXT STEPS', padV: 5.0),
+          pw.SizedBox(height: 14),
+          greenBar('SYSTEM & PERFORMANCE HIGHLIGHTS', padV: 4.5),
+          kvGrid([
+            ['Solar System Capacity', '$kwStr kW $stdNice (${p.systemType}, ${p.phaseType})'],
+            ['Modules & Inverter', '${p.panelCount} x ${p.panelWp} Wp Tier-1 Bifacial | $kwStr kW Polycab / Solis Wi-Fi'],
+            ['Est. Generation & Savings', '$dailyAvg kWh/day (~${groupIndian(monthlyAvg)} kWh/mo) | ${rs(q.annualSavings)}/year'],
+            ['Payback & 25-Year Savings', '$paybackStr | Est. 25-Yr Savings: ${rs(lifetime25Yr)}'],
+            ['Subsidy & Net Investment', '${q.subsidy > 0 ? 'PM Surya Ghar: ${rs(q.subsidy)}' : 'Standard Commercial / Non-DCR'} | Net Payable: ${rs(q.netPayable)}'],
+          ], col1W: 156, padV: 5.8, fontSize: 8.15),
+          pw.SizedBox(height: 14),
+          greenBar('CONTACT AND NEXT STEPS', padV: 4.5),
           kvGrid([
             ['Project representative', repName],
             ['Mobile number', repPhone],
             ['Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'],
-          ], col1W: 156, padV: 8.5, fontSize: 8.5),
-          pw.SizedBox(height: 28),
-          signatureBlock(companyH: 118, clientH: 78),
+          ], col1W: 156, padV: 6.8, fontSize: 8.3),
+          pw.SizedBox(height: 14),
+          signatureBlock(companyH: 106, clientH: 68),
         ],
       ),
     );
@@ -798,8 +939,8 @@ Future<Uint8List> buildQuotationPdf(
             ['Phase', p.phaseType],
             ['Monitoring', 'Wi-Fi cloud monitoring app'],
             ['Warranty', '8 years standard manufacturer warranty'],
-          ], col1W: 152, padV: 4.5, fontSize: 7.95),
-          pw.SizedBox(height: 9),
+          ], col1W: 152, padV: 4.1, fontSize: 7.9),
+          pw.SizedBox(height: 7.5),
           greenBar('ANNEXURE C - MODULE MOUNTING STRUCTURE (MMS)'),
           kvGrid([
             ['Structure type', 'Flat roof - regular (6x8 south-north elevated)'],
@@ -808,8 +949,8 @@ Future<Uint8List> buildQuotationPdf(
             ['Lower end clearance', '100 mm standard / 6 ft south - 8 ft north (elevated)'],
             ['Material', 'Hot-dip galvanized iron (HDGI) structure'],
             ['Structural warranty', '5 years warranty'],
-          ], col1W: 152, padV: 4.5, fontSize: 7.95),
-          pw.SizedBox(height: 9),
+          ], col1W: 152, padV: 4.1, fontSize: 7.9),
+          pw.SizedBox(height: 7.5),
           greenBar('BILL OF MATERIALS (BOM) - BALANCE OF SYSTEM'),
           pw.SizedBox(height: 4.5),
           t('The modules, the inverter and the mounting structure are described in Annexures A, B and C.', size: 7.75, color: _muted),
@@ -843,23 +984,23 @@ Future<Uint8List> buildQuotationPdf(
                   decoration: pw.BoxDecoration(color: idx.isOdd ? _zebra : PdfColors.white),
                   children: [
                     pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4.7),
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4.3),
                       child: t('${q.bom[idx].slNo}', size: 7.5, weight: pw.FontWeight.bold, color: _slate, align: pw.TextAlign.center),
                     ),
                     pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.7),
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.3),
                       child: t(q.bom[idx].component, size: 7.5, weight: pw.FontWeight.bold, color: _slate),
                     ),
                     pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.7),
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.3),
                       child: t(q.bom[idx].specification, size: 7.4, color: _slate),
                     ),
                     pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.7),
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.3),
                       child: t(q.bom[idx].make, size: 7.4, color: _slate),
                     ),
                     pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.7),
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4.3),
                       child: t(q.bom[idx].qty, size: 7.4, color: _slate),
                     ),
                   ],
@@ -1060,7 +1201,7 @@ Future<Uint8List> buildQuotationPdf(
     // =========================================================================
     pw.Widget siteFrame(String caption, pw.MemoryImage? img, String placeholder) => pw.Expanded(
           child: pw.Container(
-            height: 296,
+            height: 282,
             decoration: pw.BoxDecoration(
               color: _zebra,
               border: pw.Border.all(color: _borderDark, width: 0.7),
@@ -1113,7 +1254,7 @@ Future<Uint8List> buildQuotationPdf(
             ['Manufacturing works', 'Plot No. 21 & 22, Phase - IV, IDA, Jeedimetla, Hyderabad - 500055'],
           ], col1W: 156, padV: 7.5, fontSize: 8.4),
           pw.SizedBox(height: 18),
-          signatureBlock(companyH: 112, clientH: 74),
+          signatureBlock(companyH: 108, clientH: 72),
         ],
       ),
     );

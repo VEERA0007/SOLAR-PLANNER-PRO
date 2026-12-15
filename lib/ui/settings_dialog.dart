@@ -105,7 +105,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
       updateMsg = '';
     });
     final srv = await OrgSyncService.resolveReachableServerUrl(widget.state.prefs.backendUrl);
-    final r = await checkForUpdate(serverBaseUrl: srv);
+    final r = await checkForUpdate(serverBaseUrl: srv, forceFresh: true);
     if (!mounted) return;
     setState(() {
       checking = false;

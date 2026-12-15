@@ -6448,7 +6448,7 @@ async function startServer() {
         checkedAtIso: new Date().toISOString(),
       };
 
-      latestReleaseCache.set(repo, { expiresAt: now + 60_000, payload });
+      latestReleaseCache.set(repo, { expiresAt: now + 20_000, payload });
       res.setHeader('Cache-Control', 'no-store');
       res.json(payload);
     } catch (err) {

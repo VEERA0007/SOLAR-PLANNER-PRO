@@ -18,7 +18,7 @@ class UpdateInfo {
   final int size; // bytes of the download, 0 when unknown
   const UpdateInfo(this.build, this.versionName, this.downloadUrl, this.pageUrl, {this.size = 0});
 
-  /// "v0.0.7 · 136" for the update card.
+  /// "v1.0.2 · 152" for the update card.
   String get label {
     final v = RegExp(r'(\d+\.\d+\.\d+)').firstMatch(versionName)?.group(1);
     return v == null ? 'build $build' : 'v$v · $build';
@@ -33,20 +33,60 @@ class UpdateResult {
   const UpdateResult(this.update, this.message, this.currentVersion, {this.currentLabel = ''});
 }
 
-Future<UpdateResult> checkForUpdate({String? serverBaseUrl}) async {
+List<int>? _parseSemver(String raw) {
+  final m = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(raw);
+  if (m == null) return null;
+  return [int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!)];
+}
+
+int _compareSemver(String a, String b) {
+  final pa = _parseSemver(a);
+  final pb = _parseSemver(b);
+  if (pa == null || pb == null) return 0;
+  for (var i = 0; i < 3; i++) {
+    if (pa[i] != pb[i]) return pa[i] > pb[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+({int build, String ver, String name, String page, List assets}) _extractRelease(Map<String, dynamic> j) {
+  final tag = (j['tag_name'] as String?) ?? '';
+  final name = (j['name'] as String?) ?? tag;
+  final body = (j['body'] as String?) ?? '';
+  final explicitBuild = (j['buildNumber'] as num?)?.toInt() ?? 0;
+  final buildFromTag = RegExp(r'build[-_]?(\d+)$', caseSensitive: false).firstMatch(tag)?.group(1);
+  final buildFromMeta = RegExp(r'build\s*#?(\d+)', caseSensitive: false).firstMatch('$name $body')?.group(1);
+  final build = explicitBuild > 0
+      ? explicitBuild
+      : (int.tryParse(buildFromTag ?? buildFromMeta ?? '') ?? 0);
+  final ver = RegExp(r'(\d+\.\d+\.\d+)').firstMatch('$tag $name')?.group(1) ?? '';
+  final page = (j['html_url'] as String?) ?? 'https://github.com/$kUpdateRepo/releases';
+  final assets = (j['assets'] as List?) ?? const [];
+  return (build: build, ver: ver, name: name.isNotEmpty ? name : tag, page: page, assets: assets);
+}
+
+bool _isNewer(int latestBuild, int myBuild, String latestVer, String myVer) {
+  if (latestBuild > myBuild) return true;
+  if (latestVer.isNotEmpty && myVer.isNotEmpty && _compareSemver(latestVer, myVer) > 0) return true;
+  return false;
+}
+
+Future<UpdateResult> checkForUpdate({String? serverBaseUrl, bool forceFresh = false}) async {
   String current = '', label = '';
   try {
     final info = await PackageInfo.fromPlatform();
     current = '${info.version} (build ${info.buildNumber})';
     label = 'v${info.version} · ${info.buildNumber}';
     final myBuild = int.tryParse(info.buildNumber) ?? 0;
+    final myVer = info.version;
 
     Map<String, dynamic>? j;
     final cleanServer = (serverBaseUrl ?? '').trim().replaceAll(RegExp(r'/+$'), '');
     if (cleanServer.isNotEmpty) {
       try {
+        final forceQs = forceFresh ? '&force=1' : '';
         final sr = await http
-            .get(Uri.parse('$cleanServer/api/app/latest-release?repo=${Uri.encodeQueryComponent(kUpdateRepo)}'))
+            .get(Uri.parse('$cleanServer/api/app/latest-release?repo=${Uri.encodeQueryComponent(kUpdateRepo)}$forceQs&_=${DateTime.now().millisecondsSinceEpoch}'))
             .timeout(const Duration(seconds: 6));
         if (sr.statusCode == 200) {
           final parsed = jsonDecode(sr.body) as Map<String, dynamic>;
@@ -54,6 +94,7 @@ Future<UpdateResult> checkForUpdate({String? serverBaseUrl}) async {
             j = {
               'tag_name': parsed['tagName'] ?? '',
               'name': parsed['name'] ?? parsed['tagName'] ?? '',
+              'body': parsed['body'] ?? '',
               'html_url': parsed['releasePageUrl'] ?? 'https://github.com/$kUpdateRepo/releases',
               'buildNumber': parsed['buildNumber'] ?? 0,
               'assets': parsed['assets'] ?? const [],
@@ -63,37 +104,48 @@ Future<UpdateResult> checkForUpdate({String? serverBaseUrl}) async {
       } catch (_) {}
     }
 
-    if (j == null) {
-      final r = await http
-          .get(
+    // If server returned no update (could be cached or stale), verify live against GitHub Releases directly
+    final needsLiveGithub = j == null ||
+        () {
+          final r = _extractRelease(j!);
+          return !_isNewer(r.build, myBuild, r.ver, myVer);
+        }();
+
+    if (needsLiveGithub) {
+      try {
+        final r = await http
+            .get(
               Uri.parse('https://api.github.com/repos/$kUpdateRepo/releases/latest?_=${DateTime.now().millisecondsSinceEpoch}'),
-              headers: {'Accept': 'application/vnd.github+json', 'Cache-Control': 'no-cache'})
-          .timeout(const Duration(seconds: 10));
-      if (r.statusCode == 404 || r.statusCode == 403) {
-        return UpdateResult(null, 'Update check unavailable (the release page is private).', current, currentLabel: label);
+              headers: {'Accept': 'application/vnd.github+json', 'Cache-Control': 'no-cache'},
+            )
+            .timeout(const Duration(seconds: 10));
+        if (r.statusCode == 200) {
+          j = jsonDecode(r.body) as Map<String, dynamic>;
+        } else if (j == null) {
+          if (r.statusCode == 404 || r.statusCode == 403) {
+            return UpdateResult(null, 'Update check unavailable (the release page is private).', current, currentLabel: label);
+          }
+          return UpdateResult(null, 'Update check failed (${r.statusCode}).', current, currentLabel: label);
+        }
+      } catch (_) {
+        if (j == null) rethrow;
       }
-      if (r.statusCode != 200) return UpdateResult(null, 'Update check failed (${r.statusCode}).', current, currentLabel: label);
-      j = jsonDecode(r.body) as Map<String, dynamic>;
     }
 
-    final tag = (j['tag_name'] as String?) ?? '';
-    final name = (j['name'] as String?) ?? tag;
-    final body = (j['body'] as String?) ?? '';
-    final explicitBuild = (j['buildNumber'] as num?)?.toInt() ?? 0;
-    final buildFromMeta = RegExp(r'build\s*#?(\d+)', caseSensitive: false).firstMatch('$name $body')?.group(1);
-    final buildFromTag = RegExp(r'build[-_]?(\d+)$', caseSensitive: false).firstMatch(tag)?.group(1);
-    final build = explicitBuild > 0
-        ? explicitBuild
-        : (int.tryParse(buildFromMeta ?? buildFromTag ?? '') ?? 0);
-    final page = (j['html_url'] as String?) ?? 'https://github.com/$kUpdateRepo/releases';
-    if (build <= myBuild) return UpdateResult(null, 'You are on the latest version.', current, currentLabel: label);
+    if (j == null) {
+      return UpdateResult(null, 'Could not check for updates (offline?).', current, currentLabel: label);
+    }
+
+    final rel = _extractRelease(j);
+    if (!_isNewer(rel.build, myBuild, rel.ver, myVer)) {
+      return UpdateResult(null, 'You are on the latest version.', current, currentLabel: label);
+    }
 
     String? url;
     var size = 0;
-    final assets = (j['assets'] as List?) ?? const [];
     final want = _assetMatcher();
     if (want != null) {
-      for (final a in assets) {
+      for (final a in rel.assets) {
         final n = ((a as Map)['name'] as String?) ?? '';
         if (want(n.toLowerCase())) {
           url = a['browser_download_url'] as String?;
@@ -102,7 +154,12 @@ Future<UpdateResult> checkForUpdate({String? serverBaseUrl}) async {
         }
       }
     }
-    return UpdateResult(UpdateInfo(build, name, url, page, size: size), 'Update available: $name', current, currentLabel: label);
+    return UpdateResult(
+      UpdateInfo(rel.build, rel.name, url, rel.page, size: size),
+      'Update available: ${rel.name}',
+      current,
+      currentLabel: label,
+    );
   } catch (_) {
     return UpdateResult(null, 'Could not check for updates (offline?).', current, currentLabel: label);
   }

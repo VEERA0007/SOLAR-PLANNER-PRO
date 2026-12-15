@@ -17,12 +17,15 @@ Future<String?> platformDownload(
   UpdateCancel cancel,
 ) async {
   final dir = await getTemporaryDirectory();
-  final file = File('${dir.path}${Platform.pathSeparator}${Uri.parse(url).pathSegments.last}');
+  final fileName = Uri.parse(url).pathSegments.isNotEmpty ? Uri.parse(url).pathSegments.last : 'solar_planner_pro_update';
+  final file = File('${dir.path}${Platform.pathSeparator}$fileName');
   final client = http.Client();
   cancel.client = client;
   IOSink? sink;
   try {
-    final resp = await client.send(http.Request('GET', Uri.parse(url)));
+    final req = http.Request('GET', Uri.parse(url));
+    req.headers['User-Agent'] = 'SolarPlannerPro-Updater/1.0';
+    final resp = await client.send(req);
     if (resp.statusCode != 200) throw 'The server answered ${resp.statusCode}';
     final total = (resp.contentLength ?? 0) > 0 ? resp.contentLength! : sizeHint;
     sink = file.openWrite();
@@ -66,6 +69,7 @@ Future<String> platformInstall(String path) async {
   }
   if (Platform.isWindows) {
     final exe = Platform.resolvedExecutable;
+    final exeName = exe.split(Platform.pathSeparator).last;
     final appDir = File(exe).parent.path;
     final tmp = Directory.systemTemp.path;
     final stage = '$tmp\\SolarPlannerProUpdate';
@@ -73,9 +77,11 @@ Future<String> platformInstall(String path) async {
     final lines = [
       '@echo off',
       'timeout /t 2 /nobreak >nul',
+      'taskkill /F /IM "$exeName" >nul 2>&1',
+      'timeout /t 1 /nobreak >nul',
       'rmdir /s /q "$stage" 2>nul',
       'powershell -NoProfile -Command "Expand-Archive -Force -LiteralPath \'$path\' -DestinationPath \'$stage\'"',
-      'xcopy /E /Y /I /Q "$stage\\*" "$appDir\\" >nul',
+      'robocopy "$stage" "$appDir" /E /IS /IT /R:5 /W:1 >nul',
       'start "" "$exe"',
     ];
     bat.writeAsStringSync('${lines.join('\r\n')}\r\n');
