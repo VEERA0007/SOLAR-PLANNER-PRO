@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:async';
 import '../core/accounts.dart';
+import '../core/cloud_otp_service.dart';
+import '../core/org_sync.dart';
 import '../core/firebase_config.dart';
 import '../core/firebase_service.dart';
 import 'firebase_auth_dialog.dart';
@@ -23,26 +26,48 @@ class _LoginPageState extends State<LoginPage> {
   final otp = TextEditingController();
   bool otpStep = false;
   String error = '';
+  String info = '';
   bool busy = false;
+  int resendCooldownSec = 0;
+  Timer? _cooldownTimer;
   int _logoTaps = 0;
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     mobile.dispose();
     otp.dispose();
     super.dispose();
   }
 
+  void _startCooldown([int seconds = 60]) {
+    _cooldownTimer?.cancel();
+    setState(() => resendCooldownSec = seconds > 0 ? seconds : 60);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (resendCooldownSec <= 1) {
+        t.cancel();
+        setState(() => resendCooldownSec = 0);
+      } else {
+        setState(() => resendCooldownSec -= 1);
+      }
+    });
+  }
+
   String get _roleName => role == UserRole.customer ? 'Customer' : 'Employee';
 
-  void _continue() {
+  Future<void> _continue() async {
+    widget.state.clearRevocationNotice();
     final m = normalizeMobile(mobile.text);
     if (m.length != 10) {
       setState(() => error = 'Enter your 10-digit mobile number.');
       return;
     }
     final a = accountFor(m);
-    if (a != null) {
+    if (a != null && !widget.state.isCloudOtpConfigured) {
       if (!a.active) {
         setState(() => error = 'This account is currently disabled. Please contact Gen Solar Admin.');
         return;
@@ -52,16 +77,124 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
     }
-    // Both locally registered accounts and remotely Admin-provisioned Firebase accounts advance to OTP.
+
+    if (!widget.state.isCloudOtpConfigured) {
+      setState(() {
+        error = '';
+        info = '';
+        otpStep = true;
+        otp.clear();
+      });
+      return;
+    }
+
+    setState(() {
+      busy = true;
+      error = '';
+      info = '';
+    });
+    final res = await CloudOtpService.requestOtp(
+      cloudOtpUrl: widget.state.resolvedCloudOtpUrl,
+      mobile: m,
+    );
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (!res.ok) {
+      setState(() => error = res.message);
+      if (res.resendCooldownSeconds > 0) {
+        _startCooldown(res.resendCooldownSeconds);
+      }
+      return;
+    }
+    _startCooldown(res.resendCooldownSeconds);
     setState(() {
       error = '';
+      info = res.message;
       otpStep = true;
       otp.clear();
     });
   }
 
+  Future<void> _resendOtp() async {
+    if (busy || resendCooldownSec > 0) return;
+    final m = normalizeMobile(mobile.text);
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    final res = await CloudOtpService.resendOtp(
+      cloudOtpUrl: widget.state.resolvedCloudOtpUrl,
+      mobile: m,
+    );
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (!res.ok) {
+      setState(() => error = res.message);
+      if (res.resendCooldownSeconds > 0) {
+        _startCooldown(res.resendCooldownSeconds);
+      }
+      return;
+    }
+    _startCooldown(res.resendCooldownSeconds);
+    setState(() {
+      info = res.message;
+      error = '';
+    });
+  }
+
   Future<void> _verify() async {
     final m = normalizeMobile(mobile.text);
+
+    if (widget.state.isCloudOtpConfigured) {
+      final cleanOtp = onlyDigits(otp.text);
+      if (cleanOtp.length != 6) {
+        setState(() => error = 'Enter the 6-digit OTP sent to your mobile.');
+        return;
+      }
+      setState(() {
+        busy = true;
+        error = '';
+      });
+
+      final verifyRes = await CloudOtpService.verifyOtp(
+        cloudOtpUrl: widget.state.resolvedCloudOtpUrl,
+        mobile: m,
+        otp: cleanOtp,
+      );
+      if (!mounted) return;
+      if (!verifyRes.ok) {
+        setState(() {
+          busy = false;
+          error = verifyRes.error;
+        });
+        return;
+      }
+
+      final serverUrl = await OrgSyncService.resolveReachableServerUrl(
+        widget.state.prefs.backendUrl,
+        forceProbe: true,
+      );
+      final exchangeRes = await CloudOtpService.exchangeProof(
+        serverUrl: serverUrl,
+        proof: verifyRes.proof,
+        requestedRole: role.name,
+      );
+      if (!mounted) return;
+      if (!exchangeRes.ok) {
+        setState(() {
+          busy = false;
+          error = exchangeRes.error;
+        });
+        return;
+      }
+
+      await widget.state.loginWithCentralSession(
+        sessionToken: exchangeRes.sessionToken,
+        sessionPayload: exchangeRes.session,
+        fallbackRole: role,
+      );
+      return;
+    }
     final localAcc = accountFor(m);
     if (localAcc != null) {
       // Keep synchronous local verification for instant offline login & widget test timing.
@@ -200,6 +333,9 @@ class _LoginPageState extends State<LoginPage> {
         onTap: () => setState(() {
           role = r;
           error = '';
+          info = '';
+          resendCooldownSec = 0;
+          _cooldownTimer?.cancel();
           otpStep = false;
           otp.clear();
         }),
@@ -284,18 +420,39 @@ class _LoginPageState extends State<LoginPage> {
                         onSubmitted: (_) => _verify(),
                         decoration: plainField(),
                       ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
+                      Row(children: [
+                        TextButton(
                           onPressed: () => setState(() {
                             otpStep = false;
                             error = '';
+                            info = '';
                           }),
                           child: const Text('Change number'),
                         ),
-                      ),
+                        const Spacer(),
+                        if (widget.state.isCloudOtpConfigured)
+                          TextButton(
+                            onPressed: (busy || resendCooldownSec > 0) ? null : _resendOtp,
+                            child: Text(
+                              resendCooldownSec > 0
+                                  ? 'Resend in ${resendCooldownSec}s'
+                                  : 'Resend OTP',
+                            ),
+                          ),
+                      ]),
                     ],
-                    if (error.isNotEmpty)
+                    if (info.isNotEmpty && error.isEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: C.green.withValues(alpha: .1),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: C.green.withValues(alpha: .45)),
+                        ),
+                        child: Text(info, style: TextStyle(color: C.green, fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    if (error.isNotEmpty || widget.state.revocationNotice.isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(top: 10),
                         padding: const EdgeInsets.all(11),
@@ -304,7 +461,7 @@ class _LoginPageState extends State<LoginPage> {
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: C.red.withValues(alpha: .45)),
                         ),
-                        child: Text(error, style: TextStyle(color: C.red, fontSize: 13, fontWeight: FontWeight.w600)),
+                        child: Text(error.isNotEmpty ? error : widget.state.revocationNotice, style: TextStyle(color: C.red, fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     const SizedBox(height: 16),
                     FilledButton(

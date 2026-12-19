@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../core/backend_service.dart';
+import '../core/cloud_otp_service.dart';
 import '../core/i18n.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
@@ -28,9 +29,9 @@ class _SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProviderStateMixin {
   late final TabController tabs = TabController(length: 3, vsync: this);
   late Prefs d; // draft
-  late final TextEditingController company, phone, note, backendUrl;
-  String version = '', updateMsg = '', backendStatus = '';
-  bool backendOk = false, testingBackend = false;
+  late final TextEditingController company, phone, note, backendUrl, cloudOtpUrl;
+  String version = '', updateMsg = '', backendStatus = '', cloudOtpStatus = '';
+  bool backendOk = false, testingBackend = false, cloudOtpOk = false, testingCloudOtp = false;
   UpdateInfo? pending;
   String currentLabel = '';
   bool checking = false;
@@ -46,6 +47,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
     phone = TextEditingController(text: s.brand.phone);
     note = TextEditingController(text: s.brand.note);
     backendUrl = TextEditingController(text: s.prefs.backendUrl);
+    cloudOtpUrl = TextEditingController(text: s.prefs.cloudOtpUrl);
     PackageInfo.fromPlatform().then((i) {
       if (mounted) setState(() => version = '${i.version} (build ${i.buildNumber})');
     }).catchError((_) {});
@@ -58,6 +60,7 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
     phone.dispose();
     note.dispose();
     backendUrl.dispose();
+    cloudOtpUrl.dispose();
     super.dispose();
   }
 
@@ -73,7 +76,8 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
       ..omAlerts = d.omAlerts
       ..dustDays = d.dustDays
       ..textScale = d.textScale
-      ..backendUrl = BackendService.cleanBaseUrl(backendUrl.text);
+      ..backendUrl = BackendService.cleanBaseUrl(backendUrl.text)
+      ..cloudOtpUrl = CloudOtpService.cleanUrl(cloudOtpUrl.text);
     s.brand
       ..company = company.text.trim()
       ..phone = s.isEmployee ? '+91 ${s.loginMobile}' : phone.text.trim()
@@ -96,6 +100,21 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
       testingBackend = false;
       backendOk = res.ok;
       backendStatus = res.message;
+    });
+  }
+
+  Future<void> _testCloudOtp() async {
+    setState(() {
+      testingCloudOtp = true;
+      cloudOtpStatus = 'Testing...';
+      cloudOtpOk = false;
+    });
+    final res = await CloudOtpService.checkHealth(cloudOtpUrl.text);
+    if (!mounted) return;
+    setState(() {
+      testingCloudOtp = false;
+      cloudOtpOk = res.ok;
+      cloudOtpStatus = res.message;
     });
   }
 
@@ -242,6 +261,41 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: backendOk ? C.green : C.amber, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+              ]),
+            ]),
+          ),
+          SectionCard(
+            icon: Icons.verified_user_outlined,
+            iconColor: C.green,
+            title: 'Shared Cloud OTP Worker',
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(
+                'Shared Cloudflare OTP Worker URL for Solar Planner & Solar Planner Pro mobile OTP authentication.',
+                style: TextStyle(color: C.mute, fontSize: 12.5),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: cloudOtpUrl,
+                keyboardType: TextInputType.url,
+                decoration: plainField().copyWith(hintText: 'https://solar-otp-worker.<subdomain>.workers.dev'),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                OutlinedButton.icon(
+                  onPressed: testingCloudOtp ? null : _testCloudOtp,
+                  icon: const Icon(Icons.bolt_outlined, size: 17),
+                  label: Text(testingCloudOtp ? 'Checking...' : 'Test /health'),
+                ),
+                const SizedBox(width: 10),
+                if (cloudOtpStatus.isNotEmpty)
+                  Expanded(
+                    child: Text(
+                      cloudOtpStatus,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: cloudOtpOk ? C.green : C.amber, fontSize: 12, fontWeight: FontWeight.w700),
                     ),
                   ),
               ]),

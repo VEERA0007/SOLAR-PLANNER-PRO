@@ -4892,7 +4892,10 @@ class BackendService {
     if (base.isEmpty) return null;
     try {
       final r = await http
-          .get(Uri.parse('$base/api/local-directory'))
+          .get(
+            Uri.parse('$base/api/local-directory'),
+            headers: const {'Accept': 'application/json', 'X-App-Id': 'planner-pro'},
+          )
           .timeout(const Duration(seconds: 10));
       if (r.statusCode == 200) {
         final m = _tryJsonMap(r.body);
@@ -4916,7 +4919,11 @@ class BackendService {
       final r = await http
           .post(
             Uri.parse('$base/api/local-directory/accounts'),
-            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'X-App-Id': 'planner-pro',
+            },
             body: jsonEncode(account),
           )
           .timeout(const Duration(seconds: 10));
@@ -4935,7 +4942,10 @@ class BackendService {
     if (base.isEmpty) return false;
     try {
       final r = await http
-          .delete(Uri.parse('$base/api/local-directory/accounts/${Uri.encodeComponent(id)}'))
+          .delete(
+            Uri.parse('$base/api/local-directory/accounts/${Uri.encodeComponent(id)}'),
+            headers: const {'Accept': 'application/json', 'X-App-Id': 'planner-pro'},
+          )
           .timeout(const Duration(seconds: 10));
       return r.statusCode >= 200 && r.statusCode < 300;
     } catch (_) {

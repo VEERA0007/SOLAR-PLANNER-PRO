@@ -8,17 +8,22 @@ import {
   readJsonFromActiveDrive,
   writeJsonAtomicWithMirror,
 } from './storageDriveConfig.ts';
+import {
+  resolveServerRoleActor,
+  verifyAdminBearerHeader,
+  type ResolvedServerRoleSession,
+} from './localDirectoryStore.ts';
+import {
+  createMemoryRateLimiter,
+  detectVerifiedImageType,
+  resolveConfinedChildPath,
+  scanImageBufferForThreats,
+} from './securityGuard.ts';
+import { resolveCentralSessionFromRequest } from './centralAuthDb.ts';
 
 const MEDIA_INDEX_FILE = 'media-cache-index.json';
 const ORG_SYNC_FILE = 'org-sync-store.json';
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024; // 6 MB cap per cached image
-
-const ALLOWED_MIME_EXT: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
 
 interface CachedMediaMeta {
   id: string;
@@ -53,6 +58,49 @@ interface OrgSyncStore {
     }
   >;
   collections: Record<string, Record<string, Record<string, unknown>>>;
+}
+
+interface ResolvedAuthCaller {
+  isAdmin: boolean;
+  actor: ResolvedServerRoleSession | null;
+}
+
+function resolveAuthorizedCaller(req: Request): ResolvedAuthCaller | null {
+  if (verifyAdminBearerHeader(req)) {
+    return { isAdmin: true, actor: null };
+  }
+  const centralSession = resolveCentralSessionFromRequest(req);
+  if (centralSession) {
+    if (centralSession.role === 'admin') {
+      return { isAdmin: true, actor: null };
+    }
+    return {
+      isAdmin: false,
+      actor: {
+        role: centralSession.role,
+        mobileNumber: centralSession.mobileNumber,
+        displayName: centralSession.displayName,
+        ticketHash: '',
+      },
+    };
+  }
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+    string,
+    unknown
+  >;
+  const role =
+    req.headers['x-sync-role'] ||
+    body.actorRole ||
+    body.role ||
+    req.query.role;
+  const ticketHash =
+    req.headers['x-sync-ticket'] ||
+    body.ticketHash ||
+    req.query.ticketHash;
+
+  const actor = resolveServerRoleActor({ role, ticketHash });
+  if (!actor) return null;
+  return { isAdmin: false, actor };
 }
 
 function sanitizeSafeSegment(raw: unknown, fallback: string, maxLen = 48): string {
@@ -103,34 +151,44 @@ function loadOrgSyncStore(): OrgSyncStore {
   };
 }
 
-function parseDataUrlOrBase64(
-  raw: string,
-  fallbackMime?: string
-): { mimeType: string; ext: string; buffer: Buffer } | null {
+function parseAndScanImagePayload(
+  raw: string
+): { mimeType: string; ext: string; buffer: Buffer } | { error: string } {
   const trimmed = (raw || '').trim();
-  if (!trimmed) return null;
-  let mimeType = (fallbackMime || 'image/jpeg').toLowerCase().trim();
+  if (!trimmed) return { error: 'Image payload is required.' };
   let b64 = trimmed;
   const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is.exec(trimmed);
   if (match) {
-    mimeType = match[1].toLowerCase().trim();
     b64 = match[2];
   }
-  const ext = ALLOWED_MIME_EXT[mimeType];
-  if (!ext) return null;
+  let buffer: Buffer;
   try {
-    const buffer = Buffer.from(b64.replace(/\s+/g, ''), 'base64');
-    if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) return null;
-    return { mimeType, ext, buffer };
+    buffer = Buffer.from(b64.replace(/\s+/g, ''), 'base64');
   } catch {
-    return null;
+    return { error: 'Malformed base64 image payload.' };
   }
+
+  // Binary magic-byte & anti-malware/polyglot content scan (never trust client MIME header)
+  const scan = scanImageBufferForThreats(buffer, MAX_IMAGE_BYTES);
+  if (!scan.safe) {
+    return { error: scan.reason || 'Uploaded image failed security inspection.' };
+  }
+
+  const verified = detectVerifiedImageType(buffer);
+  if (!verified) {
+    return { error: 'Valid JPEG, PNG, or WebP image (up to 6 MB) is required.' };
+  }
+
+  return { mimeType: verified.mimeType, ext: verified.ext, buffer };
 }
 
 function writeMediaFileWithMirror(fileName: string, buffer: Buffer): void {
-  const primaryDir = path.join(getActiveDataDir(), 'media-cache');
+  const primaryDir = path.resolve(getActiveDataDir(), 'media-cache');
   fs.mkdirSync(primaryDir, { recursive: true });
-  const primaryPath = path.join(primaryDir, fileName);
+  const primaryPath = resolveConfinedChildPath(primaryDir, fileName);
+  if (!primaryPath) {
+    throw new Error('Blocked unsafe media file path.');
+  }
   const tmpPath = `${primaryPath}.${process.pid}.tmp`;
   fs.writeFileSync(tmpPath, buffer);
   fs.renameSync(tmpPath, primaryPath);
@@ -138,70 +196,58 @@ function writeMediaFileWithMirror(fileName: string, buffer: Buffer): void {
   try {
     const status = getStorageDriveStatus();
     if (status.mirrorPath) {
-      const mirrorDir = path.join(status.mirrorPath, 'media-cache');
+      const mirrorDir = path.resolve(status.mirrorPath, 'media-cache');
       fs.mkdirSync(mirrorDir, { recursive: true });
-      fs.writeFileSync(path.join(mirrorDir, fileName), buffer);
+      const mirrorPath = resolveConfinedChildPath(mirrorDir, fileName);
+      if (mirrorPath) {
+        fs.writeFileSync(mirrorPath, buffer);
+      }
     }
   } catch {
     // Non-fatal mirror write failure
   }
 }
 
-export function bootstrapProStorageFolders(): {
-  primaryDir: string;
-  primaryMediaDir: string;
-  mirrorDir: string | null;
-  mirrorMediaDir: string | null;
-} {
-  const primaryDir = getActiveDataDir();
-  const primaryMediaDir = path.join(primaryDir, 'media-cache');
-  fs.mkdirSync(primaryMediaDir, { recursive: true });
-
-  // Seed initial org-sync & media-cache index files if absent so folders & backups reflect immediately
-  const orgFile = path.join(primaryDir, ORG_SYNC_FILE);
-  if (!fs.existsSync(orgFile)) {
-    writeJsonAtomicWithMirror(ORG_SYNC_FILE, loadOrgSyncStore());
-  }
-  const mediaFile = path.join(primaryDir, MEDIA_INDEX_FILE);
-  if (!fs.existsSync(mediaFile)) {
-    writeJsonAtomicWithMirror(MEDIA_INDEX_FILE, loadMediaIndex());
-  }
-
-  let mirrorDir: string | null = null;
-  let mirrorMediaDir: string | null = null;
-  try {
-    const status = getStorageDriveStatus();
-    if (status.mirrorPath) {
-      mirrorDir = status.mirrorPath;
-      mirrorMediaDir = path.join(status.mirrorPath, 'media-cache');
-      fs.mkdirSync(mirrorMediaDir, { recursive: true });
-    }
-  } catch {
-    // Non-fatal mirror folder creation error
-  }
-  return { primaryDir, primaryMediaDir, mirrorDir, mirrorMediaDir };
-}
-
 export function registerMediaAndOrgSyncRoutes(app: Express): void {
-  // 1. Upload / mirror an offline cached image to the active server drive + backup mirror
-  app.post('/api/media/cache', (req: Request, res: Response) => {
+  const mediaRateLimit = createMemoryRateLimiter({
+    maxRequests: 80,
+    windowMs: 5 * 60 * 1000,
+    message: 'Too many media sync requests. Please retry shortly.',
+  });
+  const orgSyncRateLimit = createMemoryRateLimiter({
+    maxRequests: 90,
+    windowMs: 5 * 60 * 1000,
+    message: 'Too many organization sync requests. Please retry shortly.',
+  });
+
+  // 1. Upload / mirror an offline cached image (Authenticated + Anti-Malware Binary Scan)
+  app.post('/api/media/cache', mediaRateLimit, (req: Request, res: Response) => {
+    const caller = resolveAuthorizedCaller(req);
+    if (!caller) {
+      res.status(401).json({
+        ok: false,
+        error: 'Valid active sign-in credentials are required to upload cached media.',
+      });
+      return;
+    }
+
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
       string,
       unknown
     >;
     const rawImage = String(body.dataUrl || body.base64 || '');
-    const parsed = parseDataUrlOrBase64(rawImage, String(body.mimeType || ''));
-    if (!parsed) {
-      res.status(400).json({
-        ok: false,
-        error: 'Valid JPEG, PNG, or WebP image (up to 6 MB) is required.',
-      });
+    const parsed = parseAndScanImagePayload(rawImage);
+    if ('error' in parsed) {
+      res.status(400).json({ ok: false, error: parsed.error });
       return;
     }
 
     const id = sanitizeSafeSegment(body.id, `img_${Date.now()}`);
     const category = sanitizeSafeSegment(body.category, 'general', 32);
-    const ownerMobile = String(body.ownerMobile || '').replace(/\D/g, '').slice(-10);
+    // Non-admin uploads are strictly bound to their verified account mobile number
+    const ownerMobile = caller.isAdmin
+      ? String(body.ownerMobile || '').replace(/\D/g, '').slice(-10)
+      : caller.actor!.mobileNumber;
     const appName = sanitizeSafeSegment(body.appName, 'SOLAR_PLANNER', 40);
     const sha256 = crypto.createHash('sha256').update(parsed.buffer).digest('hex');
     const fileName = `${category}_${id}_${sha256.slice(0, 10)}.${parsed.ext}`;
@@ -221,10 +267,10 @@ export function registerMediaAndOrgSyncRoutes(app: Express): void {
         appName,
         savedAtIso,
       };
-      index.items = [meta, ...index.items.filter((x) => x.id !== id && x.fileName !== fileName)].slice(
-        0,
-        5000
-      );
+      index.items = [
+        meta,
+        ...index.items.filter((x) => x.id !== id && x.fileName !== fileName),
+      ].slice(0, 5000);
       index.updatedAtIso = savedAtIso;
       writeJsonAtomicWithMirror(MEDIA_INDEX_FILE, index);
 
@@ -244,9 +290,19 @@ export function registerMediaAndOrgSyncRoutes(app: Express): void {
     }
   });
 
-  // 2. List cached image metadata stored on the server drive
-  app.get('/api/media/cache', (req: Request, res: Response) => {
-    const mobileFilter = String(req.query.ownerMobile || '').replace(/\D/g, '').slice(-10);
+  // 2. List cached image metadata (Admin sees all; Employees/Customers only see their own files)
+  app.get('/api/media/cache', mediaRateLimit, (req: Request, res: Response) => {
+    const caller = resolveAuthorizedCaller(req);
+    if (!caller) {
+      res.status(401).json({
+        ok: false,
+        error: 'Authentication required to access cached media.',
+      });
+      return;
+    }
+
+    const requestedMobile = String(req.query.ownerMobile || '').replace(/\D/g, '').slice(-10);
+    const mobileFilter = caller.isAdmin ? requestedMobile : caller.actor!.mobileNumber;
     const catFilter = String(req.query.category || '').trim().toLowerCase();
     const index = loadMediaIndex();
     const filtered = index.items.filter((item) => {
@@ -262,31 +318,69 @@ export function registerMediaAndOrgSyncRoutes(app: Express): void {
     });
   });
 
-  // 3. Serve a cached image file safely
-  app.get('/api/media/cache/:fileName', (req: Request, res: Response) => {
+  // 3. Serve a cached image file safely (Authenticated + Ownership Verified + Path Confined)
+  app.get('/api/media/cache/:fileName', mediaRateLimit, (req: Request, res: Response) => {
+    const caller = resolveAuthorizedCaller(req);
+    if (!caller) {
+      res.status(401).json({
+        ok: false,
+        error: 'Authentication required to download cached media.',
+      });
+      return;
+    }
+
     const fileName = String(req.params.fileName || '').trim();
-    if (!/^[a-zA-Z0-9._-]+$/.test(fileName) || fileName.includes('..')) {
+    const mediaDir = path.resolve(getActiveDataDir(), 'media-cache');
+    const targetPath = resolveConfinedChildPath(mediaDir, fileName);
+    if (!targetPath) {
       res.status(400).json({ ok: false, error: 'Invalid file name.' });
       return;
     }
-    const targetPath = path.join(getActiveDataDir(), 'media-cache', fileName);
+
+    if (!caller.isAdmin) {
+      const index = loadMediaIndex();
+      const meta = index.items.find((item) => item.fileName === fileName);
+      if (!meta || meta.ownerMobile !== caller.actor!.mobileNumber) {
+        res.status(403).json({ ok: false, error: 'Access denied to this media item.' });
+        return;
+      }
+    }
+
     if (!fs.existsSync(targetPath)) {
       res.status(404).json({ ok: false, error: 'Cached image not found.' });
       return;
     }
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename="${path.basename(targetPath)}"`);
     res.sendFile(targetPath);
   });
 
-  // 4. Organization-wide automatic background sync push (used by all field employees & branches)
-  app.post('/api/org-sync/push', (req: Request, res: Response) => {
+  // 4. Organization-wide background sync push (Authenticated + Actor-Scoped)
+  app.post('/api/org-sync/push', orgSyncRateLimit, (req: Request, res: Response) => {
+    const caller = resolveAuthorizedCaller(req);
+    if (!caller) {
+      res.status(401).json({
+        ok: false,
+        error: 'Valid active sign-in credentials are required to sync organization records.',
+      });
+      return;
+    }
+
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
       string,
       unknown
     >;
-    const actorMobile = String(body.actorMobile || body.mobile || '').replace(/\D/g, '').slice(-10);
-    const actorRole = sanitizeSafeSegment(body.actorRole || body.role, 'employee', 24);
-    const actorName = String(body.actorName || body.name || '').trim().slice(0, 120);
+    const actorMobile = caller.isAdmin
+      ? String(body.actorMobile || body.mobile || '').replace(/\D/g, '').slice(-10)
+      : caller.actor!.mobileNumber;
+    const actorRole = caller.isAdmin
+      ? sanitizeSafeSegment(body.actorRole || body.role, 'admin', 24)
+      : caller.actor!.role;
+    const actorName = caller.isAdmin
+      ? String(body.actorName || body.name || 'Admin').trim().slice(0, 120)
+      : caller.actor!.displayName;
     const appName = String(body.appName || 'SOLAR PLANNER PRO').trim().slice(0, 60);
     const deviceId = sanitizeSafeSegment(body.deviceId, 'device_unknown', 64);
     const nowIso = new Date().toISOString();
@@ -310,29 +404,33 @@ export function registerMediaAndOrgSyncRoutes(app: Express): void {
       }
 
       let mergedCount = 0;
-      const allowedCollections = new Set([
-        'attendance',
-        'leaves',
-        'tourBills',
-        'leads',
-        'quotations',
-        'maintenance',
-        'uscHistory',
-        'inverterPlants',
-        'profiles',
-      ]);
+      const allowedCollections =
+        !caller.isAdmin && actorRole === 'customer'
+          ? new Set(['maintenance', 'uscHistory', 'inverterPlants', 'profiles'])
+          : new Set([
+              'attendance',
+              'leaves',
+              'tourBills',
+              'leads',
+              'quotations',
+              'maintenance',
+              'uscHistory',
+              'inverterPlants',
+              'profiles',
+            ]);
 
       for (const [colName, rawItems] of Object.entries(incomingCols)) {
         if (!allowedCollections.has(colName)) continue;
         if (!store.collections[colName]) store.collections[colName] = {};
         const items = Array.isArray(rawItems) ? rawItems : [];
         for (const raw of items.slice(0, 500)) {
-          if (!raw || typeof raw !== 'object') continue;
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
           const rec = raw as Record<string, unknown>;
+          if (JSON.stringify(rec).length > 32768) continue;
           const baseId = String(rec.id || rec.usc || rec.mobile || '').trim();
           if (!baseId) continue;
           const scopedId =
-            actorMobile.length === 10 && !baseId.includes(actorMobile)
+            actorMobile.length === 10
               ? `${actorMobile}_${sanitizeSafeSegment(baseId, 'rec', 80)}`
               : sanitizeSafeSegment(baseId, 'rec', 96);
 
@@ -355,7 +453,7 @@ export function registerMediaAndOrgSyncRoutes(app: Express): void {
       res.json({
         ok: true,
         mergedCount,
-        actorsCount: Object.keys(store.actors).length,
+        actorsCount: caller.isAdmin ? Object.keys(store.actors).length : 1,
         serverTimeIso: nowIso,
       });
     } catch (err) {
@@ -366,9 +464,19 @@ export function registerMediaAndOrgSyncRoutes(app: Express): void {
     }
   });
 
-  // 5. Organization-wide synced snapshot (for Admin / Manager / multi-branch visibility)
-  app.get('/api/org-sync/snapshot', (req: Request, res: Response) => {
-    const mobileFilter = String(req.query.mobile || '').replace(/\D/g, '').slice(-10);
+  // 5. Organization-wide synced snapshot (Admin gets full view; Employees/Customers strictly self-scoped)
+  app.get('/api/org-sync/snapshot', orgSyncRateLimit, (req: Request, res: Response) => {
+    const caller = resolveAuthorizedCaller(req);
+    if (!caller) {
+      res.status(401).json({
+        ok: false,
+        error: 'Authentication required to view organization sync records.',
+      });
+      return;
+    }
+
+    const requestedMobile = String(req.query.mobile || '').replace(/\D/g, '').slice(-10);
+    const mobileFilter = caller.isAdmin ? requestedMobile : caller.actor!.mobileNumber;
     const store = loadOrgSyncStore();
     const media = loadMediaIndex();
 
@@ -384,15 +492,57 @@ export function registerMediaAndOrgSyncRoutes(app: Express): void {
       counts[colName] = list.length;
     }
 
+    const visibleActors = caller.isAdmin
+      ? Object.values(store.actors)
+      : Object.values(store.actors).filter((a) => a.mobile === mobileFilter);
+    const visibleMediaCount = caller.isAdmin
+      ? media.items.length
+      : media.items.filter((m) => m.ownerMobile === mobileFilter).length;
+
     res.json({
       ok: true,
       updatedAtIso: store.updatedAtIso,
-      actors: Object.values(store.actors),
+      actors: visibleActors,
       counts: {
         ...counts,
-        cachedImages: media.items.length,
+        cachedImages: visibleMediaCount,
       },
       collections: collectionsOut,
     });
   });
+}
+
+
+export function bootstrapProStorageFolders(): {
+  primaryDir: string;
+  primaryMediaDir: string;
+  mirrorDir: string | null;
+  mirrorMediaDir: string | null;
+} {
+  const primaryDir = getActiveDataDir();
+  const primaryMediaDir = path.join(primaryDir, 'media-cache');
+  fs.mkdirSync(primaryMediaDir, { recursive: true });
+
+  const orgFile = path.join(primaryDir, ORG_SYNC_FILE);
+  if (!fs.existsSync(orgFile)) {
+    writeJsonAtomicWithMirror(ORG_SYNC_FILE, loadOrgSyncStore());
+  }
+  const mediaFile = path.join(primaryDir, MEDIA_INDEX_FILE);
+  if (!fs.existsSync(mediaFile)) {
+    writeJsonAtomicWithMirror(MEDIA_INDEX_FILE, loadMediaIndex());
+  }
+
+  let mirrorDir: string | null = null;
+  let mirrorMediaDir: string | null = null;
+  try {
+    const status = getStorageDriveStatus();
+    if (status.mirrorPath) {
+      mirrorDir = status.mirrorPath;
+      mirrorMediaDir = path.join(status.mirrorPath, 'media-cache');
+      fs.mkdirSync(mirrorMediaDir, { recursive: true });
+    }
+  } catch {
+    // Non-fatal mirror folder creation error
+  }
+  return { primaryDir, primaryMediaDir, mirrorDir, mirrorMediaDir };
 }

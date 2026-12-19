@@ -5,6 +5,7 @@ import 'fleet.dart';
 import 'service_data.dart';
 import 'appliance_data.dart';
 import 'backend_service.dart';
+import 'cloud_otp_service.dart';
 import 'media_cache.dart';
 import 'org_sync.dart';
 import 'firebase_auth_service.dart';
@@ -117,6 +118,7 @@ class Prefs {
   int dustDays;
   double textScale; // user text/screen size on top of the automatic fit (1.0 = auto)
   String backendUrl; // optional Render / Cloud Run proxy URL for live DISCOM & Inverter portal sync
+  String cloudOtpUrl; // shared Cloudflare OTP Worker URL (workers.dev or custom domain)
 
   Prefs({
     this.lang = 'en',
@@ -131,12 +133,13 @@ class Prefs {
     this.dustDays = 30,
     this.textScale = 1.0,
     this.backendUrl = '',
+    this.cloudOtpUrl = '',
   });
 
   Map<String, dynamic> toJson() => {
         'lang': lang, 'stateId': stateId, 'discomId': discomId, 'category': category, 'dark': dark,
         'battery': battery, 'autoSync': autoSync, 'cloudAlerts': cloudAlerts, 'omAlerts': omAlerts, 'dustDays': dustDays,
-        'textScale': textScale, 'backendUrl': backendUrl,
+        'textScale': textScale, 'backendUrl': backendUrl, 'cloudOtpUrl': cloudOtpUrl,
       };
 
   factory Prefs.fromJson(Map<String, dynamic> j) {
@@ -154,6 +157,7 @@ class Prefs {
       dustDays: (j['dustDays'] as num?)?.toInt() ?? 30,
       textScale: ((j['textScale'] as num?)?.toDouble() ?? 1.0).clamp(.8, 1.4),
       backendUrl: (j['backendUrl'] as String?) ?? '',
+      cloudOtpUrl: (j['cloudOtpUrl'] as String?) ?? '',
     );
   }
 }
@@ -268,7 +272,23 @@ class AppState extends ChangeNotifier {
   // ----- sign-in, employee workspace and inverter fleet -----
   UserRole? role; // null = signed out
   String loginMobile = '';
+  String centralSessionToken = '';
+  int centralSessionExpiresAtMs = 0;
+  int offlineGraceUntilMs = 0;
+  bool isOfflineRestricted = false;
+  String revocationNotice = '';
+  bool _centralRevalidating = false;
   final AdminDirectoryStore directory = AdminDirectoryStore();
+
+  String get resolvedCloudOtpUrl =>
+      CloudOtpService.resolveEffectiveCloudOtpUrl(prefs.cloudOtpUrl);
+  bool get isCloudOtpConfigured => resolvedCloudOtpUrl.isNotEmpty;
+
+  void clearRevocationNotice() {
+    if (revocationNotice.isEmpty) return;
+    revocationNotice = '';
+    notifyListeners();
+  }
   final EmpData emp = EmpData();
   List<FleetPlant> fleet = [];
   String activePlantId = '';
@@ -351,12 +371,29 @@ class AppState extends ChangeNotifier {
       final pr = obj('profile');
       if (pr != null) profile = Profile.fromJson(pr);
       directory.loadFromPrefs(p);
+      centralSessionToken = p.getString(CloudOtpService.prefCentralTokenKey) ?? '';
+      centralSessionExpiresAtMs = p.getInt(CloudOtpService.prefCentralExpiresMsKey) ?? 0;
+      offlineGraceUntilMs = p.getInt(CloudOtpService.prefOfflineGraceMsKey) ?? 0;
       final sess = obj('session');
       if (sess != null) {
         final a = accountFor((sess['mobile'] as String?) ?? '');
         if (a != null && a.active) {
-          role = a.role;
-          loginMobile = a.mobile;
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (centralSessionToken.isNotEmpty &&
+              ((centralSessionExpiresAtMs > 0 && nowMs > centralSessionExpiresAtMs) ||
+                  (offlineGraceUntilMs > 0 && nowMs > offlineGraceUntilMs))) {
+            centralSessionToken = '';
+            offlineGraceUntilMs = 0;
+            centralSessionExpiresAtMs = 0;
+            p.remove('session');
+            p.remove(CloudOtpService.prefCentralTokenKey);
+            p.remove(CloudOtpService.prefCentralExpiresMsKey);
+            p.remove(CloudOtpService.prefOfflineGraceMsKey);
+            revocationNotice = 'Offline grace period expired. Please verify mobile OTP again with laptop server connected.';
+          } else {
+            role = a.role;
+            loginMobile = a.mobile;
+          }
         }
       }
       final fl = list('fleet');
@@ -540,6 +577,7 @@ class AppState extends ChangeNotifier {
         role: role,
         loginMobile: loginMobile,
         ticketHash: _resolveLoginTicketHash(),
+        centralSessionToken: centralSessionToken,
         actorName: account?.name ?? profile.name,
         actorDesignation: account?.designation ?? 'Solar Consultant',
         actorEmail: account?.email ?? profile.email,
@@ -580,6 +618,9 @@ class AppState extends ChangeNotifier {
       lastOrgSync = DateTime.now();
       if (res.serverUrl.isNotEmpty) {
         await directory.syncWithServer(res.serverUrl);
+      }
+      if (centralSessionToken.isNotEmpty) {
+        await revalidateCentralSession();
       }
     } catch (_) {
       final counts = await MediaCacheService.counts();
@@ -720,11 +761,147 @@ class AppState extends ChangeNotifier {
     _scheduleAutoOrgSync();
   }
 
+  Future<void> loginWithCentralSession({
+    required String sessionToken,
+    required Map<String, dynamic> sessionPayload,
+    required UserRole fallbackRole,
+  }) async {
+    final roleStr = (sessionPayload['role'] as String?) ?? fallbackRole.name;
+    final resolvedRole = roleStr == 'admin'
+        ? UserRole.admin
+        : (roleStr == 'employee' ? UserRole.employee : UserRole.customer);
+    final mobile = normalizeMobile((sessionPayload['mobileNumber'] as String?) ?? '');
+    if (mobile.length != 10) return;
+
+    final allowedMods = <String>[];
+    if (sessionPayload['allowedModules'] is List) {
+      for (final m in (sessionPayload['allowedModules'] as List)) {
+        allowedMods.add(m.toString());
+      }
+    }
+
+    final custProf = sessionPayload['customerProfile'] is Map
+        ? (sessionPayload['customerProfile'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final empProf = sessionPayload['employeeProfile'] is Map
+        ? (sessionPayload['employeeProfile'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final plantSpec = sessionPayload['assignedPlant'] is Map
+        ? (sessionPayload['assignedPlant'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+
+    final acc = Account(
+      id: (sessionPayload['internalUserId'] as String?) ?? '${resolvedRole.name}_$mobile',
+      role: resolvedRole,
+      mobile: mobile,
+      otp: '',
+      active: true,
+      name: (sessionPayload['displayName'] as String?) ??
+          (empProf['fullName'] as String?) ??
+          (custProf['customerName'] as String?) ??
+          mobile,
+      designation: (sessionPayload['designation'] as String?) ??
+          (empProf['designation'] as String?) ??
+          '',
+      email: (sessionPayload['email'] as String?) ??
+          (empProf['email'] as String?) ??
+          (custProf['email'] as String?) ??
+          '',
+      employeeId: (empProf['employeeId'] as String?) ?? '',
+      department: (empProf['department'] as String?) ?? '',
+      branch: (empProf['branch'] as String?) ?? '',
+      usc: (custProf['consumerNumber'] as String?) ?? '',
+      address: (custProf['address'] as String?) ?? '',
+      assignedPlantName: (plantSpec['plantName'] as String?) ?? '',
+      assignedInverterBrand: (plantSpec['brand'] as String?) ?? '',
+      assignedInverterSerial: (plantSpec['inverterSerial'] as String?) ?? '',
+      assignedCapacityKw: (plantSpec['installedCapacityKwp'] as num?)?.toDouble(),
+      allowedModules: allowedMods,
+    );
+
+    await directory.upsert(acc);
+    centralSessionToken = sessionToken;
+    centralSessionExpiresAtMs = (sessionPayload['expiresAtMs'] as num?)?.toInt() ?? 0;
+    offlineGraceUntilMs = (sessionPayload['offlineGraceUntilMs'] as num?)?.toInt() ?? 0;
+    isOfflineRestricted = false;
+    revocationNotice = '';
+    try {
+      final prefsInst = _p ?? await SharedPreferences.getInstance();
+      await prefsInst.setString(CloudOtpService.prefCentralTokenKey, centralSessionToken);
+      await prefsInst.setInt(CloudOtpService.prefCentralExpiresMsKey, centralSessionExpiresAtMs);
+      await prefsInst.setInt(CloudOtpService.prefOfflineGraceMsKey, offlineGraceUntilMs);
+    } catch (_) {}
+    login(acc);
+  }
+
+  Future<void> revalidateCentralSession() async {
+    if (role == null || centralSessionToken.isEmpty || _centralRevalidating) return;
+    _centralRevalidating = true;
+    try {
+      final serverUrl = await OrgSyncService.resolveReachableServerUrl(
+        prefs.backendUrl,
+        forceProbe: false,
+      );
+      if (serverUrl.isEmpty) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        if ((centralSessionExpiresAtMs > 0 && nowMs > centralSessionExpiresAtMs) ||
+            (offlineGraceUntilMs > 0 && nowMs > offlineGraceUntilMs)) {
+          revocationNotice =
+              'Offline grace period expired. Connect to your laptop server and verify OTP again.';
+          logout();
+        } else if (!isOfflineRestricted) {
+          isOfflineRestricted = true;
+          notifyListeners();
+        }
+        return;
+      }
+
+      final res = await CloudOtpService.validateSession(
+        serverUrl: serverUrl,
+        sessionToken: centralSessionToken,
+      );
+      if (res.status == CentralSessionValidationStatus.invalid) {
+        revocationNotice = res.error.isNotEmpty
+            ? res.error
+            : 'Your account access was updated or revoked by Admin. Please sign in again.';
+        logout();
+        return;
+      }
+      if (res.status == CentralSessionValidationStatus.valid) {
+        offlineGraceUntilMs =
+            (res.session['offlineGraceUntilMs'] as num?)?.toInt() ?? offlineGraceUntilMs;
+        centralSessionExpiresAtMs =
+            (res.session['expiresAtMs'] as num?)?.toInt() ?? centralSessionExpiresAtMs;
+        isOfflineRestricted = false;
+        try {
+          final prefsInst = _p ?? await SharedPreferences.getInstance();
+          await prefsInst.setInt(CloudOtpService.prefCentralExpiresMsKey, centralSessionExpiresAtMs);
+          await prefsInst.setInt(CloudOtpService.prefOfflineGraceMsKey, offlineGraceUntilMs);
+        } catch (_) {}
+        notifyListeners();
+      }
+    } finally {
+      _centralRevalidating = false;
+    }
+  }
+
   void logout() {
+    final tokenToRevoke = centralSessionToken;
+    if (tokenToRevoke.isNotEmpty) {
+      final serverUrl = OrgSyncService.resolveEffectiveServerUrl(prefs.backendUrl);
+      CloudOtpService.logoutSession(serverUrl: serverUrl, sessionToken: tokenToRevoke);
+    }
     role = null;
     loginMobile = '';
+    centralSessionToken = '';
+    centralSessionExpiresAtMs = 0;
+    offlineGraceUntilMs = 0;
+    isOfflineRestricted = false;
     tab = 0;
     _p?.remove('session');
+    _p?.remove(CloudOtpService.prefCentralTokenKey);
+    _p?.remove(CloudOtpService.prefCentralExpiresMsKey);
+    _p?.remove(CloudOtpService.prefOfflineGraceMsKey);
     notifyListeners();
   }
 

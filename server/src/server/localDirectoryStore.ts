@@ -20,6 +20,71 @@ import {
   writeJsonAtomicWithMirror,
 } from './storageDriveConfig.ts';
 import { loadLocalOperationsStore } from './localSyncStore.ts';
+import {
+  getCentralAuthService,
+  resolveCentralSessionFromRequest,
+  type AppScope,
+} from './centralAuthDb.ts';
+
+function mirrorCustomerToCentralAuth(
+  record: DirectoryCustomerRecord,
+  appScope: AppScope = 'both'
+): void {
+  try {
+    const central = getCentralAuthService();
+    const existing = central.getUserByMobileAndRole(record.mobileNumber, 'customer');
+    central.upsertUser({
+      internalUserId: existing?.internalUserId || `usr_cust_${record.mobileNumber}`,
+      mobileNumber: record.mobileNumber,
+      role: 'customer',
+      appScope: appScope || existing?.appScope || 'both',
+      displayName: record.displayName,
+      email: record.email,
+      customerProfile: buildCustomerProfile(record),
+      assignedPlant: record.assignedPlant,
+      allowedModules: [],
+      active: record.active,
+      updatedAtIso: record.updatedAtIso,
+    });
+  } catch (err) {
+    console.warn('[CentralAuth] Customer mirror warning:', err);
+  }
+}
+
+function mirrorEmployeeToCentralAuth(
+  record: DirectoryEmployeeRecord,
+  appScope: AppScope = 'both'
+): void {
+  try {
+    const central = getCentralAuthService();
+    const existing = central.getUserByMobileAndRole(record.mobileNumber, 'employee');
+    central.upsertUser({
+      internalUserId: existing?.internalUserId || `usr_emp_${record.mobileNumber}`,
+      mobileNumber: record.mobileNumber,
+      role: 'employee',
+      appScope: appScope || existing?.appScope || 'both',
+      displayName: record.fullName,
+      email: record.email,
+      designation: record.designation,
+      department: record.department,
+      branch: record.branch,
+      territory: record.territory,
+      allowedModules: record.allowedModules,
+      active: record.active,
+      updatedAtIso: record.updatedAtIso,
+    });
+  } catch (err) {
+    console.warn('[CentralAuth] Employee mirror warning:', err);
+  }
+}
+
+function flushCentralSyncBackground(): void {
+  try {
+    void getCentralAuthService().flushCloudUserSyncQueue();
+  } catch {
+    // Non-fatal background sync retry happens automatically via timer
+  }
+}
 
 const TICKET_HASH_SALT = 'solar_planner_ticket_v1_474531b1';
 const STORE_FILE_NAME = 'local-solar-directory.json';
@@ -207,12 +272,18 @@ export function verifyAdminBearerHeader(req: Request): string | null {
   const token = header.slice(7).trim();
   if (!token || token.length < 32) return null;
   const session = activeAdminSessions.get(token);
-  if (!session) return null;
-  if (Date.now() > session.expiresAtMs) {
-    activeAdminSessions.delete(token);
-    return null;
+  if (session) {
+    if (Date.now() > session.expiresAtMs) {
+      activeAdminSessions.delete(token);
+      return null;
+    }
+    return token;
   }
-  return token;
+  const centralSession = resolveCentralSessionFromRequest(req);
+  if (centralSession && centralSession.role === 'admin') {
+    return token;
+  }
+  return null;
 }
 
 const STARTER_TICKET_HASHES = new Set<string>([
@@ -291,6 +362,29 @@ export function resolveServerRoleActor(params: {
       ticketHash: params.ticketHash,
       employeeRecord: rec,
     };
+  }
+
+  // Match central OTP-authenticated users whose legacyTicketHash was minted by /api/auth/otp-exchange
+  const cleanMob = normalizeMobile(params.mobileNumber);
+  if (cleanMob.length === 10) {
+    try {
+      const centralUser = getCentralAuthService().getUserByMobileAndRole(cleanMob, role);
+      if (centralUser && centralUser.active) {
+        const expected = computeServerLoginTicketHash(role, cleanMob, cleanMob.slice(-6));
+        if (params.ticketHash === expected) {
+          return {
+            role,
+            mobileNumber: cleanMob,
+            displayName: centralUser.displayName,
+            ticketHash: params.ticketHash,
+            customerRecord: role === 'customer' ? store.customers[cleanMob] : undefined,
+            employeeRecord: role === 'employee' ? store.employees[cleanMob] : undefined,
+          };
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
   }
 
   return null;
@@ -403,10 +497,12 @@ export function applyCustomersFromExcelRows(
     }
     store.customers[mobile] = record;
     store.tickets[ticketHash] = buildCustomerTicket(record);
+    mirrorCustomerToCentralAuth(record);
     imported += 1;
   }
 
   saveStore(store, true);
+  flushCentralSyncBackground();
   return { imported, skipped };
 }
 
@@ -479,10 +575,12 @@ export function applyEmployeesFromExcelRows(
     }
     store.employees[mobile] = record;
     store.tickets[ticketHash] = buildEmployeeTicket(record);
+    mirrorEmployeeToCentralAuth(record);
     imported += 1;
   }
 
   saveStore(store, true);
+  flushCentralSyncBackground();
   return { imported, skipped };
 }
 
@@ -997,6 +1095,10 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
     store.customers[mobile] = record;
     store.tickets[ticketHash] = buildCustomerTicket(record);
     saveStore(store);
+    const appScope: AppScope =
+      body.appScope === 'planner' || body.appScope === 'planner-pro' ? body.appScope : 'both';
+    mirrorCustomerToCentralAuth(record, appScope);
+    flushCentralSyncBackground();
 
     res.json({
       ok: true,
@@ -1022,6 +1124,16 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
       if (existing.ticketHash) delete store.tickets[existing.ticketHash];
       delete store.customers[mobile];
       saveStore(store);
+    }
+    try {
+      const central = getCentralAuthService();
+      const centralRec = central.getUserByMobileAndRole(mobile, 'customer');
+      if (centralRec) {
+        central.deleteUser(centralRec.internalUserId);
+        flushCentralSyncBackground();
+      }
+    } catch {
+      // Non-fatal
     }
     res.json({ ok: true });
   });
@@ -1098,6 +1210,10 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
     store.employees[mobile] = record;
     store.tickets[ticketHash] = buildEmployeeTicket(record);
     saveStore(store);
+    const appScope: AppScope =
+      body.appScope === 'planner' || body.appScope === 'planner-pro' ? body.appScope : 'both';
+    mirrorEmployeeToCentralAuth(record, appScope);
+    flushCentralSyncBackground();
 
     res.json({
       ok: true,
@@ -1126,6 +1242,16 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
       }
       delete store.employees[mobile];
       saveStore(store);
+    }
+    try {
+      const central = getCentralAuthService();
+      const centralRec = central.getUserByMobileAndRole(mobile, 'employee');
+      if (centralRec) {
+        central.deleteUser(centralRec.internalUserId);
+        flushCentralSyncBackground();
+      }
+    } catch {
+      // Non-fatal
     }
     res.json({ ok: true });
   });
@@ -1190,6 +1316,7 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
       }
       store.customers[mobile] = record;
       store.tickets[ticketHash] = buildCustomerTicket(record);
+      mirrorCustomerToCentralAuth(record);
       importedCustomers += 1;
     }
 
@@ -1233,10 +1360,12 @@ export function registerLocalDirectoryRoutes(app: Express, port: number): void {
       }
       store.employees[mobile] = record;
       store.tickets[ticketHash] = buildEmployeeTicket(record);
+      mirrorEmployeeToCentralAuth(record);
       importedEmployees += 1;
     }
 
     saveStore(store);
+    flushCentralSyncBackground();
     res.json({ ok: true, importedCustomers, importedEmployees });
   });
 

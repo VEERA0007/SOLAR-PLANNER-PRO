@@ -10,6 +10,7 @@ import '../core/accounts.dart';
 import '../core/attendance_logic.dart';
 import '../core/emp_data.dart';
 import '../core/backend_service.dart';
+import '../core/cloud_otp_service.dart';
 import '../core/media_cache.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
@@ -310,6 +311,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
       MaterialPageRoute(
         builder: (_) => _StorageSyncDiagnosticsPage(
           state: s,
+          serverAdminToken: _serverAdminToken.isNotEmpty ? _serverAdminToken : s.centralSessionToken,
           onForceSync: _syncServer,
           onExportCustomersCsv: () => _exportDirectoryCsv(UserRole.customer),
           onExportEmployeesCsv: () => _exportDirectoryCsv(UserRole.employee),
@@ -320,6 +322,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
   }
 
   Future<void> _openEditor({Account? existing}) async {
+    if (s.isOfflineRestricted) {
+      toast(context, 'Connect to your laptop server before creating or editing accounts.');
+      return;
+    }
     final isEdit = existing != null;
     final role = existing?.role ?? _tab;
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
@@ -921,7 +927,9 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                               ),
                               Switch(
                                 value: a.active,
-                                onChanged: (v) => s.saveDirectoryAccount(a.copyWith(active: v)),
+                                onChanged: s.isOfflineRestricted
+                                    ? null
+                                    : (v) => s.saveDirectoryAccount(a.copyWith(active: v)),
                               ),
                               IconButton(
                                 tooltip: 'Edit',
@@ -931,6 +939,10 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
                               IconButton(
                                 tooltip: 'Delete',
                                 onPressed: () async {
+                                  if (s.isOfflineRestricted) {
+                                    toast(context, 'Connect to laptop server to remove accounts.');
+                                    return;
+                                  }
                                   await s.deleteDirectoryAccount(a);
                                   if (context.mounted) toast(context, 'Removed ${a.mobile}');
                                 },
@@ -1000,6 +1012,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
 /// Full-screen Storage & Cloud/Local Sync Diagnostics Panel for Administrators.
 class _StorageSyncDiagnosticsPage extends StatefulWidget {
   final AppState state;
+  final String serverAdminToken;
   final Future<void> Function() onForceSync;
   final Future<void> Function() onExportCustomersCsv;
   final Future<void> Function() onExportEmployeesCsv;
@@ -1007,6 +1020,7 @@ class _StorageSyncDiagnosticsPage extends StatefulWidget {
 
   const _StorageSyncDiagnosticsPage({
     required this.state,
+    required this.serverAdminToken,
     required this.onForceSync,
     required this.onExportCustomersCsv,
     required this.onExportEmployeesCsv,
@@ -1020,6 +1034,29 @@ class _StorageSyncDiagnosticsPage extends StatefulWidget {
 class _StorageSyncDiagnosticsPageState extends State<_StorageSyncDiagnosticsPage> {
   bool probing = false;
   String probeResult = '';
+  bool syncingD1 = false;
+  String d1SyncResult = '';
+
+  Future<void> _syncD1Registry() async {
+    setState(() {
+      syncingD1 = true;
+      d1SyncResult = 'Syncing users to Cloud D1...';
+    });
+    final url = await OrgSyncService.resolveReachableServerUrl(
+      widget.state.prefs.backendUrl,
+      forceProbe: true,
+    );
+    final res = await CloudOtpService.triggerD1SyncNow(
+      serverUrl: url,
+      adminToken: widget.serverAdminToken,
+      forceFull: true,
+    );
+    if (!mounted) return;
+    setState(() {
+      syncingD1 = false;
+      d1SyncResult = res.message;
+    });
+  }
 
   Future<void> _probeServer() async {
     setState(() {
@@ -1080,9 +1117,14 @@ class _StorageSyncDiagnosticsPageState extends State<_StorageSyncDiagnosticsPage
                       _row('Last Org Sync', lastSyncStr),
                       _row('Directory Records', '${s.directory.customers.length} Customers · ${s.directory.employees.length} Employees'),
                       _row('Connected Inverters', '${s.fleet.length} plant(s)'),
+                      _row('Cloud OTP Worker', s.isCloudOtpConfigured ? s.resolvedCloudOtpUrl : 'Not configured (PIN fallback active)', color: s.isCloudOtpConfigured ? C.green : C.mute),
                       if (probeResult.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(probeResult, style: TextStyle(color: C.sky, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                      ],
+                      if (d1SyncResult.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(d1SyncResult, style: TextStyle(color: C.green, fontWeight: FontWeight.w700, fontSize: 12.5)),
                       ],
                       const SizedBox(height: 12),
                       Wrap(spacing: 8, runSpacing: 8, children: [
@@ -1099,6 +1141,11 @@ class _StorageSyncDiagnosticsPageState extends State<_StorageSyncDiagnosticsPage
                           onPressed: probing ? null : _probeServer,
                           icon: probing ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.network_check, size: 18),
                           label: const Text('Test Server Connection'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: syncingD1 ? null : _syncD1Registry,
+                          icon: syncingD1 ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.verified_user_outlined, size: 18),
+                          label: const Text('Sync Cloud D1 Registry'),
                         ),
                       ]),
                     ]),

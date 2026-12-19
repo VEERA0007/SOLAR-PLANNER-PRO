@@ -127,6 +127,7 @@ class OrgSyncService {
     required UserRole? role,
     required String loginMobile,
     String ticketHash = '',
+    String centralSessionToken = '',
     required String actorName,
     String actorDesignation = 'Solar Consultant',
     String actorEmail = '',
@@ -171,6 +172,8 @@ class OrgSyncService {
               Uri.parse('$serverUrl/api/org-sync/push'),
               headers: {
                 'Content-Type': 'application/json',
+                'X-App-Id': 'planner-pro',
+                if (centralSessionToken.isNotEmpty) 'Authorization': 'Bearer $centralSessionToken',
                 'X-Sync-Role': role.name,
                 if (ticketHash.isNotEmpty) 'X-Sync-Ticket': ticketHash,
               },
@@ -204,6 +207,7 @@ class OrgSyncService {
       serverBaseUrl: serverUrl,
       authRole: role?.name ?? '',
       ticketHash: ticketHash,
+      centralSessionToken: centralSessionToken,
     );
 
     // 3. Direct authenticated Firebase Firestore sync (same database & collections as SOLAR PLANNER)

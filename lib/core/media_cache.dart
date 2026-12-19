@@ -173,6 +173,7 @@ class MediaCacheService {
     String serverBaseUrl, {
     String authRole = '',
     String ticketHash = '',
+    String centralSessionToken = '',
   }) async {
     final base = serverBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     if (base.isEmpty) return null;
@@ -182,6 +183,8 @@ class MediaCacheService {
             Uri.parse('$base/api/media/cache'),
             headers: {
               'Content-Type': 'application/json',
+              'X-App-Id': 'planner-pro',
+              if (centralSessionToken.isNotEmpty) 'Authorization': 'Bearer $centralSessionToken',
               if (authRole.isNotEmpty) 'X-Sync-Role': authRole,
               if (ticketHash.isNotEmpty) 'X-Sync-Ticket': ticketHash,
             },
@@ -213,6 +216,7 @@ class MediaCacheService {
     required String serverBaseUrl,
     String authRole = '',
     String ticketHash = '',
+    String centralSessionToken = '',
   }) async {
     final index = await loadIndex();
     if (index.isEmpty) return (total: 0, pending: 0, uploadedNow: 0);

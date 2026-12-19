@@ -55,6 +55,7 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
       await state.sync();
       if (state.site.auto) state.locate(); // refreshes place, state and sun data from GPS when allowed
       state.refreshInverters(force: true); // real inverter values as soon as the app opens
+      state.revalidateCentralSession();
       state.syncOrganizationData(force: true); // automatic background org + Firebase + media cache sync
     });
     // day/night auto mode re-evaluates every minute
@@ -93,6 +94,7 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState st) {
     if (st != AppLifecycleState.resumed) return;
     state.refreshInverters();
+    state.revalidateCentralSession();
     state.syncOrganizationData();
     if (DateTime.now().difference(_lastCheck) > const Duration(minutes: 2)) _autoUpdateCheck();
   }
@@ -136,7 +138,25 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
               ? const Scaffold(body: Center(child: CircularProgressIndicator()))
               : (state.role == null
                   ? LoginPage(state: state)
-                  : (state.isAdmin ? AdminPortalPage(state: state) : Shell(state: state))),
+                  : Column(children: [
+                      if (state.isOfflineRestricted)
+                        Material(
+                          color: const Color(0xFFFEF3C7),
+                          child: SafeArea(
+                            bottom: false,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              child: const Text(
+                                'Offline mode active (laptop server unreachable). Viewing cached data only.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF78350F)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Expanded(child: state.isAdmin ? AdminPortalPage(state: state) : Shell(state: state)),
+                    ])),
         );
       },
     );

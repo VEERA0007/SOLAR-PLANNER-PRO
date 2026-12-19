@@ -11,7 +11,11 @@ import {
   handleInverterPortalSync,
   handleInverterPortalPing,
 } from './src/server/cloudPortalSync.ts';
-import { registerLocalDirectoryRoutes } from './src/server/localDirectoryStore.ts';
+import { registerCentralAuthRoutes } from './src/server/centralAuthDb.ts';
+import {
+  registerLocalDirectoryRoutes,
+  verifyAdminBearerHeader,
+} from './src/server/localDirectoryStore.ts';
 import { registerServerExcelVaultRoutes } from './src/server/excelVaultStore.ts';
 import { registerLocalSyncRoutes } from './src/server/localSyncStore.ts';
 import { bootstrapProStorageFolders, registerMediaAndOrgSyncRoutes } from './src/server/mediaOrgSync.ts';
@@ -270,10 +274,31 @@ function parseMonthYearToken(raw: string): { month0?: number; year?: number } {
     const m = parseInt(mdy[1], 10);
     if (m >= 1 && m <= 12) return { month0: m - 1, year: parseInt(mdy[2], 10) };
   }
+  // Compact alpha+year formats like "NOV26", "NOV2026", "Nov/26", "Nov-2026"
+  const compactAlpha = clean.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/']*(\d{2,4})\b/i);
+  if (compactAlpha) {
+    const abbr = compactAlpha[1].toLowerCase().slice(0, 3);
+    const m0 = MONTH_NAMES.findIndex((m) => m.toLowerCase() === abbr);
+    if (m0 >= 0) {
+      const yNum = parseInt(compactAlpha[2], 10);
+      const year = yNum < 100 ? 2000 + yNum : yNum;
+      if (year >= 2000 && year <= 2100) return { month0: m0, year };
+    }
+  }
   // YYYYMM e.g. 202610
   const yyyymm = clean.match(/^(20\d{2})(0[1-9]|1[0-2])$/);
   if (yyyymm) {
     return { month0: parseInt(yyyymm[2], 10) - 1, year: parseInt(yyyymm[1], 10) };
+  }
+  // MMYYYY e.g. 102026
+  const mmyyyy = clean.match(/^(0[1-9]|1[0-2])(20\d{2})$/);
+  if (mmyyyy) {
+    return { month0: parseInt(mmyyyy[1], 10) - 1, year: parseInt(mmyyyy[2], 10) };
+  }
+  // MM/YY or MM-YY e.g. "11/26", "11-26"
+  const mmyy = clean.match(/^(0?[1-9]|1[0-2])[-/](\d{2})$/);
+  if (mmyy) {
+    return { month0: parseInt(mmyy[1], 10) - 1, year: 2000 + parseInt(mmyy[2], 10) };
   }
   return {};
 }
@@ -981,34 +1006,92 @@ async function fetchTgspdclLiveData(
   const baseHeaders: Record<string, string> = {
     ...BROWSER_HEADERS,
     'X-API-Key': TGSPDCL_API_KEY,
+    Origin: 'https://tgsouthernpower.org',
     Referer: 'https://tgsouthernpower.org/',
     ...(lookupToken ? { 'X-Lookup-Token': lookupToken } : {}),
+  };
+
+  const extractHistoryArray = (raw: unknown): unknown[] => {
+    if (Array.isArray(raw)) return raw;
+    if (!raw || typeof raw !== 'object') return [];
+    const obj = raw as Record<string, unknown>;
+    const candidates = [
+      obj.data,
+      obj.history,
+      obj.billHistory,
+      obj.bills,
+      obj.records,
+      obj.rows,
+      obj.list,
+      obj.result,
+    ];
+    for (const c of candidates) {
+      if (Array.isArray(c)) return c;
+      if (c && typeof c === 'object') {
+        const nested = c as Record<string, unknown>;
+        for (const key of ['history', 'billHistory', 'bills', 'records', 'rows', 'list', 'items']) {
+          if (Array.isArray(nested[key])) return nested[key] as unknown[];
+        }
+      }
+    }
+    return [];
   };
 
   const historyRows: ParsedPortalHistoryRow[] = [];
   let downloadJson: Record<string, unknown> | null = null;
   let downloadStatus = 0;
+  let historyStatus = 0;
   let historyReachable = false;
-
-  // 2. Fetch official /api/public/bill/download/{uscno}, /api/public/bill/history?uscno={uscno}, and /api/public/bill-enquiry?uscno={uscno} in parallel
-  const [dlResult, histResult, earlyEnqResult] = await Promise.all([
-    fetch(`https://tgsouthernpower.org/api/public/bill/download/${encodeURIComponent(uscno)}`, {
-      signal: AbortSignal.timeout(7000),
-      headers: baseHeaders,
-    }).catch(() => null),
-    fetch(`https://tgsouthernpower.org/api/public/bill/history?uscno=${encodeURIComponent(uscno)}`, {
-      signal: AbortSignal.timeout(7000),
-      headers: baseHeaders,
-    }).catch(() => null),
-    lookupToken
-      ? fetch(`https://tgsouthernpower.org/api/public/bill-enquiry?uscno=${encodeURIComponent(uscno)}`, {
-          signal: AbortSignal.timeout(6500),
-          headers: baseHeaders,
-        }).catch(() => null)
-      : Promise.resolve(null),
-  ]);
-
   let earlyEnqJson: Record<string, unknown> | null = null;
+  let dlResult: Response | null = null;
+  let histResult: Response | null = null;
+  let earlyEnqResult: Response | null = null;
+
+  // CRITICAL: TGSPDCL X-Lookup-Token is SINGLE-USE (verified in tgsouthernpower.org bundle).
+  // Always call /api/public/bill/history FIRST when a CAPTCHA token is present so the token
+  // unlocks the full 12-month metered billing history instead of being consumed by /bill/download!
+  if (lookupToken) {
+    histResult = await fetch(
+      `https://tgsouthernpower.org/api/public/bill/history?uscno=${encodeURIComponent(uscno)}`,
+      {
+        signal: AbortSignal.timeout(10000),
+        headers: baseHeaders,
+      }
+    ).catch(() => null);
+    if (!histResult) {
+      histResult = await fetch(
+        `https://tgsouthernpower.org/api/public/bill/history?uscno=${encodeURIComponent(uscno)}`,
+        {
+          signal: AbortSignal.timeout(10000),
+          headers: baseHeaders,
+        }
+      ).catch(() => null);
+    }
+    historyStatus = histResult?.status || 0;
+
+    [dlResult, earlyEnqResult] = await Promise.all([
+      fetch(`https://tgsouthernpower.org/api/public/bill/download/${encodeURIComponent(uscno)}`, {
+        signal: AbortSignal.timeout(7000),
+        headers: baseHeaders,
+      }).catch(() => null),
+      fetch(`https://tgsouthernpower.org/api/public/bill-enquiry?uscno=${encodeURIComponent(uscno)}`, {
+        signal: AbortSignal.timeout(6500),
+        headers: baseHeaders,
+      }).catch(() => null),
+    ]);
+  } else {
+    [dlResult, histResult] = await Promise.all([
+      fetch(`https://tgsouthernpower.org/api/public/bill/download/${encodeURIComponent(uscno)}`, {
+        signal: AbortSignal.timeout(7000),
+        headers: baseHeaders,
+      }).catch(() => null),
+      fetch(`https://tgsouthernpower.org/api/public/bill/history?uscno=${encodeURIComponent(uscno)}`, {
+        signal: AbortSignal.timeout(9000),
+        headers: baseHeaders,
+      }).catch(() => null),
+    ]);
+    historyStatus = histResult?.status || 0;
+  }
   if (earlyEnqResult && earlyEnqResult.ok) {
     const rawEnq = await earlyEnqResult.json().catch(() => null);
     if (rawEnq && typeof rawEnq === 'object') {
@@ -1028,13 +1111,7 @@ async function fetchTgspdclLiveData(
   if (histResult) {
     if (histResult.status < 500) historyReachable = true;
     const histRaw = await histResult.json().catch(() => null);
-    const histArray = Array.isArray(histRaw)
-      ? histRaw
-      : histRaw && typeof histRaw === 'object' && Array.isArray((histRaw as Record<string, unknown>).data)
-        ? ((histRaw as Record<string, unknown>).data as unknown[])
-        : histRaw && typeof histRaw === 'object' && Array.isArray((histRaw as Record<string, unknown>).history)
-          ? ((histRaw as Record<string, unknown>).history as unknown[])
-          : [];
+    const histArray = extractHistoryArray(histRaw);
     if (histResult.ok && histArray.length > 0) {
       for (const rawItem of histArray) {
         if (!rawItem || typeof rawItem !== 'object') continue;
@@ -1252,6 +1329,78 @@ async function fetchTgspdclLiveData(
           ? `Fetched ${chronological.length} verified billing months + live bill${nameNote}: ${dlUnits} kWh · ₹${dlBillAmt.toLocaleString('en-IN')}${loadNote} directly from TGSPDCL.`
           : `Fetched verified TGSPDCL bill${nameNote}: ${dlUnits} kWh · ₹${dlBillAmt.toLocaleString('en-IN')}${loadNote}.`,
     };
+  }
+
+  // 2b. If /api/public/bill/history returned 2+ verified months (e.g. single-use X-Lookup-Token
+  // unlocked full 12-month history and was consumed before /bill/download), return ALL verified
+  // months immediately enriched with free no-CAPTCHA Easebuzz consumer metadata!
+  if (historyRows.length >= 2) {
+    const ebTg = await fetchTgspdclViaEasebuzz(uscno);
+    const ebBill = ebTg?.status === 'fetched' ? ebTg.livePortalBill : null;
+    const mergedWithEb = [...historyRows];
+    if (ebBill && ebBill.billDate && (ebBill.billAmountInr > 0 || ebBill.unitsKwh > 0)) {
+      const ebMY = parseMonthYearToken(ebBill.billDate);
+      if (typeof ebMY.month0 === 'number' && typeof ebMY.year === 'number') {
+        const alreadyHasMonth = mergedWithEb.some(
+          (r) => r.year === ebMY.year && r.month0 === ebMY.month0
+        );
+        if (!alreadyHasMonth) {
+          mergedWithEb.push({
+            month0: ebMY.month0,
+            year: ebMY.year,
+            rawMonth: `${MONTH_NAMES[ebMY.month0]}-${String(ebMY.year).slice(-2)}`,
+            unitsKwh: ebBill.unitsKwh,
+            billAmountInr: ebBill.billAmountInr,
+            demandInr: ebBill.billAmountInr,
+          });
+        }
+      }
+    }
+    const chronological = dedupeAndMergeHistoryRows(mergedWithEb);
+    const latestHist = chronological[chronological.length - 1];
+    return {
+      status: 'fetched',
+      portalReachable: true,
+      httpStatus: 200,
+      livePortalBill: {
+        ...(ebBill || {}),
+        uscno,
+        unitsKwh: latestHist.unitsKwh > 0 ? latestHist.unitsKwh : ebBill?.unitsKwh || 0,
+        billAmountInr:
+          latestHist.billAmountInr > 0 ? latestHist.billAmountInr : ebBill?.billAmountInr || 0,
+        currentMonthDemandInr:
+          typeof latestHist.demandInr === 'number'
+            ? latestHist.demandInr
+            : ebBill?.currentMonthDemandInr,
+        billDate: ebBill?.billDate || latestHist.rawMonth,
+        viewEbillUrl: 'https://webportal.tgsouthernpower.org/ConsumerInfo/',
+        sourcePortal: ebBill
+          ? 'TGSPDCL Official API + Pay Gateway'
+          : 'TGSPDCL Official API',
+        isFromHistoryFallback: !ebBill,
+      },
+      historyRows: chronological,
+      captchaChallenge: null,
+      message: `Fetched ${chronological.length} verified billing months${ebBill?.consumerName ? ` for ${ebBill.consumerName}` : ''} directly from TGSPDCL (${chronological[0].rawMonth || 'Start'} → ${latestHist.rawMonth || 'Latest'}).`,
+    };
+  }
+
+  // If the user supplied a CAPTCHA token and TGSPDCL still rejected /bill/history with 428/401/403,
+  // prompt for a fresh CAPTCHA rather than silently falling back to a 1-month bill.
+  if (lookupToken && (historyStatus === 428 || historyStatus === 401 || historyStatus === 403)) {
+    const freshCaptcha = await generateTgspdclCaptcha();
+    if (freshCaptcha) {
+      return {
+        status: 'captcha_required',
+        portalReachable: true,
+        httpStatus: historyStatus,
+        livePortalBill: null,
+        historyRows: [],
+        captchaChallenge: freshCaptcha,
+        message:
+          'TGSPDCL security token expired before 12-month history could load. Enter the new security code above to fetch all 12 verified months.',
+      };
+    }
   }
 
   // 3. Fallback to /api/public/bill & /api/public/bill-enquiry when /download did not return bill details
@@ -6314,7 +6463,7 @@ async function startServer() {
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
         res.setHeader(
           'Access-Control-Allow-Headers',
-          'Content-Type, X-Requested-With, Authorization, Accept'
+          'Content-Type, X-Requested-With, Authorization, Accept, X-Sync-Role, X-Sync-Ticket, X-App-Id'
         );
       }
     }
@@ -6497,6 +6646,13 @@ async function startServer() {
   app.post('/api/utility/service-usage', handleServiceUsageLookup);
   app.post('/api/discom/lookup', handleServiceUsageLookup);
 
+  registerCentralAuthRoutes(app, {
+    verifyLocalAdminBearer: verifyAdminBearerHeader,
+    extraLegacyDataDirs: [
+      path.resolve(process.cwd(), '..', '..', 'SOLAR-PLANNER', 'data'),
+      path.resolve(process.cwd(), '..', 'data'),
+    ],
+  });
   registerLocalDirectoryRoutes(app, PORT);
   registerServerExcelVaultRoutes(app);
   registerLocalSyncRoutes(app, PORT);

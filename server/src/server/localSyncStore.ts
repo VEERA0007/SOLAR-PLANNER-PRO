@@ -11,6 +11,7 @@ import {
   isValidServerSyncActor,
   verifyAdminBearerHeader,
 } from './localDirectoryStore.ts';
+import { resolveCentralSessionFromRequest } from './centralAuthDb.ts';
 
 export type SyncCollectionKey =
   | 'uscHistory'
@@ -207,16 +208,24 @@ export function registerLocalSyncRoutes(app: Express, port: number): void {
       return;
     }
 
-    const isAdmin = Boolean(verifyAdminBearerHeader(req));
+    const centralSession = resolveCentralSessionFromRequest(req);
+    const isAdmin =
+      Boolean(verifyAdminBearerHeader(req)) || centralSession?.role === 'admin';
     const ticketHash = typeof req.body?.ticketHash === 'string' ? req.body.ticketHash : '';
     const role =
       req.body?.role === 'employee'
         ? 'employee'
         : req.body?.role === 'customer'
         ? 'customer'
+        : centralSession?.role === 'employee' || centralSession?.role === 'customer'
+        ? centralSession.role
         : null;
 
-    if (!isAdmin && !isValidServerSyncActor(role, ticketHash)) {
+    if (
+      !isAdmin &&
+      !isValidServerSyncActor(role, ticketHash) &&
+      !(centralSession && centralSession.role !== 'admin')
+    ) {
       res.status(401).json({
         ok: false,
         error: 'Valid active session credentials are required to sync data to this storage server.',
@@ -347,16 +356,24 @@ export function registerLocalSyncRoutes(app: Express, port: number): void {
       return;
     }
 
-    const isAdmin = Boolean(verifyAdminBearerHeader(req));
+    const centralSession = resolveCentralSessionFromRequest(req);
+    const isAdmin =
+      Boolean(verifyAdminBearerHeader(req)) || centralSession?.role === 'admin';
     const ticketHash = typeof req.body?.ticketHash === 'string' ? req.body.ticketHash : '';
     const role =
       req.body?.role === 'employee'
         ? 'employee'
         : req.body?.role === 'customer'
         ? 'customer'
+        : centralSession?.role === 'employee' || centralSession?.role === 'customer'
+        ? centralSession.role
         : null;
 
-    if (!isAdmin && !isValidServerSyncActor(role, ticketHash)) {
+    if (
+      !isAdmin &&
+      !isValidServerSyncActor(role, ticketHash) &&
+      !(centralSession && centralSession.role !== 'admin')
+    ) {
       res.status(401).json({
         ok: false,
         error: 'Valid active session credentials are required to pull data from this storage server.',
