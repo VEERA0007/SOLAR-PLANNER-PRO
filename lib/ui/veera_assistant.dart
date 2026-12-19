@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/backend_service.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
+import 'animated_solar_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -62,6 +63,9 @@ const List<String> _kEmployeePrompts = [
 
 /// Floating glowing electricity-ball icon that opens the role-isolated Veera AI assistant.
 class VeeraFloatingButton extends StatefulWidget {
+  /// Disable continuous glow pulse in widget tests so pumpAndSettle finishes immediately.
+  static bool animate = true;
+
   final AppState state;
   const VeeraFloatingButton({super.key, required this.state});
 
@@ -71,10 +75,20 @@ class VeeraFloatingButton extends StatefulWidget {
 
 class _VeeraFloatingButtonState extends State<VeeraFloatingButton>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2200),
-  )..repeat(reverse: true);
+  late final AnimationController _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+      value: 0.45,
+    );
+    if (VeeraFloatingButton.animate && AnimatedSolarIcon.animate) {
+      _pulse.repeat(reverse: true);
+    }
+  }
 
   @override
   void dispose() {
