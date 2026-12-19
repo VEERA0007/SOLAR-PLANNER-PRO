@@ -34,6 +34,7 @@ import {
 } from './storageDriveConfig.ts';
 import { runCloudPortalAdapter } from './cloudPortalSync.ts';
 import { scanXlsxBufferForThreats } from './securityGuard.ts';
+import { isManagerOrAboveDesignation } from '../utils/roleHierarchy.ts';
 
 const VAULT_FILE_NAME = 'local-inverter-vault.json';
 const EXCEL_FILES = {
@@ -1213,6 +1214,71 @@ export function registerServerExcelVaultRoutes(app: Express): void {
     });
   });
 
+  // Background auto-sync engine for Manager & Above logins + periodic 10-min refresh
+  let backgroundFleetSyncInFlight = false;
+  let lastBackgroundFleetSyncAtIso = '';
+  let lastBackgroundFleetSyncAtMs = 0;
+
+  const formatIstShort = (ms: number): string => {
+    try {
+      return new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(new Date(ms)) + ' IST';
+    } catch {
+      return new Date(ms).toISOString();
+    }
+  };
+
+  const runBackgroundFleetAutoSync = async (reason: string): Promise<number> => {
+    if (backgroundFleetSyncInFlight) return 0;
+    const vault = loadVault();
+    const targets = Object.values(vault.inverters).filter((inv) => inv.active && inv.encryptedSecret);
+    if (targets.length === 0) return 0;
+    backgroundFleetSyncInFlight = true;
+    let syncedCount = 0;
+    try {
+      for (let i = 0; i < targets.length; i += 4) {
+        const batch = targets.slice(i, i + 4);
+        const settled = await Promise.all(
+          batch.map(async (inv) => {
+            try {
+              return await syncSingleServerInverterLive(inv);
+            } catch (err) {
+              return { ok: false, inverter: inv, error: err instanceof Error ? err.message : 'Sync error' };
+            }
+          })
+        );
+        for (const item of settled) {
+          if (item.ok) {
+            syncedCount++;
+            vault.inverters[item.inverter.id] = item.inverter;
+          }
+        }
+      }
+      if (syncedCount > 0) {
+        saveVault(vault);
+        await writeAllExcelFilesToDisk();
+      }
+      lastBackgroundFleetSyncAtMs = Date.now();
+      lastBackgroundFleetSyncAtIso = new Date(lastBackgroundFleetSyncAtMs).toISOString();
+    } catch (err) {
+      console.warn(`[ExcelVault] Background sync (${reason}) warning:`, err);
+    } finally {
+      backgroundFleetSyncInFlight = false;
+    }
+    return syncedCount;
+  };
+
+  const bgTimer = setInterval(() => {
+    void runBackgroundFleetAutoSync('periodic-10m').catch(() => {});
+  }, 10 * 60 * 1000);
+  if (typeof bgTimer.unref === 'function') bgTimer.unref();
+
   // Bootstrap all 3 Excel files on disk at startup if missing
   void writeAllExcelFilesToDisk().catch((err) => {
     console.warn('[ExcelVault] Initial Excel bootstrap warning:', err);
@@ -1566,9 +1632,20 @@ export function registerServerExcelVaultRoutes(app: Express): void {
       .sort((a, b) => a.plantName.localeCompare(b.plantName));
 
     if (isAdmin || actor?.role === 'employee') {
+      const designation = isAdmin ? 'Admin' : actor?.employeeRecord?.designation || '';
+      const isManagerOrAbove = isAdmin || isManagerOrAboveDesignation(designation);
+      if (isManagerOrAbove && !backgroundFleetSyncInFlight) {
+        if (Date.now() - lastBackgroundFleetSyncAtMs > 2 * 60 * 1000) {
+          void runBackgroundFleetAutoSync(`login:${actor?.mobileNumber || 'admin'}`).catch(() => {});
+        }
+      }
       res.json({
         ok: true,
         role: isAdmin ? 'admin' : 'employee',
+        isManagerOrAbove,
+        autoBackgroundSyncEnabled: isManagerOrAbove,
+        serverBackgroundSyncAtIso: lastBackgroundFleetSyncAtIso || undefined,
+        serverBackgroundSyncAtIst: lastBackgroundFleetSyncAtMs > 0 ? formatIstShort(lastBackgroundFleetSyncAtMs) : undefined,
         inverters: allActive.map((inv) => toPublicInverter(inv, dirSnap.customers)),
         updatedAtIso: vault.updatedAtIso,
       });
@@ -1730,10 +1807,15 @@ export function registerServerExcelVaultRoutes(app: Express): void {
     saveVault(vault);
     await writeAllExcelFilesToDisk();
 
+    const isManagerOrAbove = isManagerOrAboveDesignation(actor.employeeRecord?.designation || '');
+    if (saved.some((s) => Boolean(s.encryptedSecret))) {
+      void runBackgroundFleetAutoSync(`new-plant:${actor.mobileNumber}`).catch(() => {});
+    }
     const dirSnap = getLocalDirectoryRecordsSnapshot();
     res.json({
       ok: true,
       savedCount: saved.length,
+      isManagerOrAbove,
       inverters: saved.map((s) => toPublicInverter(s, dirSnap.customers)),
     });
   });

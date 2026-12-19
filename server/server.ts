@@ -19,6 +19,8 @@ import {
 import { registerServerExcelVaultRoutes } from './src/server/excelVaultStore.ts';
 import { registerLocalSyncRoutes } from './src/server/localSyncStore.ts';
 import { bootstrapProStorageFolders, registerMediaAndOrgSyncRoutes } from './src/server/mediaOrgSync.ts';
+import { registerLeadDocumentsRoutes } from './src/server/leadDocumentsStore.ts';
+import { registerVeeraAiRoutes } from './src/server/veeraAi.ts';
 import { registerFirebaseAuthBridgeRoutes } from './src/server/firebaseAuthBridge.ts';
 
 const PORT = Number(process.env.PORT || 3001);
@@ -6408,6 +6410,7 @@ async function startServer() {
   app.use('/api/solar-ai/analyze-site', express.json({ limit: '24mb' }));
   app.use('/api/roof/ai-site-survey', express.json({ limit: '24mb' }));
   app.use('/api/media/cache', express.json({ limit: '12mb' }));
+  app.use('/api/lead-docs/upload', express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '8mb' }));
 
   // Origin-validated CORS middleware for /api/* proxy endpoints (USC DISCOM, Tariff, Maps, Inverter)
@@ -6657,6 +6660,8 @@ async function startServer() {
   registerServerExcelVaultRoutes(app);
   registerLocalSyncRoutes(app, PORT);
   registerMediaAndOrgSyncRoutes(app);
+  registerLeadDocumentsRoutes(app);
+  registerVeeraAiRoutes(app);
   registerFirebaseAuthBridgeRoutes(app);
 
   // Companion route aliases for Flutter clients

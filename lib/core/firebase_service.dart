@@ -339,7 +339,7 @@ class FirebaseService {
   static String _normalizeLeadStage(String raw) {
     final low = raw.trim().toLowerCase();
     if (low.contains('survey')) return 'Site Survey';
-    if (low.contains('proposal') || low.contains('quot')) return 'Proposal Sent';
+    if (low.contains('document') || low.contains('proposal') || low.contains('quot')) return 'Documents';
     if (low.contains('negot')) return 'Negotiation';
     if (low == 'won') return 'Won';
     if (low == 'lost') return 'Lost';

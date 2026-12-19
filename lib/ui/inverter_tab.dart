@@ -284,6 +284,28 @@ class _InverterTabState extends State<InverterTab> {
                             : '${plants.length} plant${plants.length == 1 ? '' : 's'} · $cOnline online · $cStandby standby${cFault + cOffline > 0 ? ' · ${cFault + cOffline} attention' : ''}',
                         style: TextStyle(color: C.mute, fontSize: 13),
                       ),
+                      if (s.isManagerOrAbove) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.bolt_rounded, size: 13, color: Color(0xFF16A34A)),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                s.serverBackgroundSyncAtIst.isNotEmpty
+                                    ? 'Background login sync active · Last: ${s.serverBackgroundSyncAtIst}'
+                                    : 'Background login sync active — add a new plant once and all Manager+ logins auto-sync it.',
+                                style: const TextStyle(
+                                  color: Color(0xFF15803D),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ]),
                   ),
                   Tooltip(

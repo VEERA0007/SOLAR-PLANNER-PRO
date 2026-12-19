@@ -18,6 +18,7 @@ import 'ui/permissions.dart';
 import 'ui/service_page.dart';
 import 'ui/sun_scene.dart';
 import 'ui/theme.dart';
+import 'ui/veera_assistant.dart';
 import 'ui/update_dialog.dart';
 
 Future<void> main() async {
@@ -275,14 +276,24 @@ class _ShellState extends State<Shell> {
                     onTap: (i) => state.setTab(vis[i]),
                   ),
                   Expanded(
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1360),
-                        child: _PopupBackgroundLock(
-                          child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
+                    child: Stack(
+                      children: [
+                        Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1360),
+                            child: _PopupBackgroundLock(
+                              child: IndexedStack(index: idx, children: [for (final i in vis) _page(i)]),
+                            ),
+                          ),
                         ),
-                      ),
+                        if (state.isCustomer || state.isEmployee)
+                          Positioned(
+                            right: 22,
+                            bottom: 22,
+                            child: VeeraFloatingButton(state: state),
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -315,6 +326,12 @@ class _ShellState extends State<Shell> {
                   ),
                 ),
               ),
+              if (state.isCustomer || state.isEmployee)
+                Positioned(
+                  right: 16,
+                  bottom: 84,
+                  child: VeeraFloatingButton(state: state),
+                ),
               Positioned(
                 left: 0,
                 right: 0,

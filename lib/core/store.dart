@@ -2,6 +2,7 @@ import 'accounts.dart';
 import 'admin_directory.dart';
 import 'emp_data.dart';
 import 'fleet.dart';
+import 'role_hierarchy.dart';
 import 'service_data.dart';
 import 'appliance_data.dart';
 import 'backend_service.dart';
@@ -295,6 +296,8 @@ class AppState extends ChangeNotifier {
   bool refreshing = false;
   bool loaded = false;
   DateTime? lastInverterRefresh;
+  bool autoBackgroundSyncEnabled = false;
+  String serverBackgroundSyncAtIst = '';
   bool orgSyncing = false;
   bool firebaseConnected = false;
   String orgSyncStatus = 'Auto-sync ready';
@@ -530,6 +533,7 @@ class AppState extends ChangeNotifier {
   bool get isEmployee => role == UserRole.employee;
   bool get isCustomer => role == UserRole.customer;
   bool get isAdmin => role == UserRole.admin;
+  bool get isManagerOrAbove => isAdmin || (isEmployee && isManagerOrAboveDesignation(account?.designation));
   Account? get account => accountFor(loginMobile);
 
   Future<void> saveDirectoryAccount(Account acc) async {
@@ -757,7 +761,7 @@ class AppState extends ChangeNotifier {
       _save('profile', profile.toJson());
     }
     notifyListeners();
-    refreshInverters();
+    refreshInverters(force: isManagerOrAboveDesignation(a.designation));
     _scheduleAutoOrgSync();
   }
 
@@ -1289,12 +1293,19 @@ class AppState extends ChangeNotifier {
       final serverSyncedIds = <String>{};
       if (serverUrl.isNotEmpty && ticketHash.isNotEmpty) {
         await _flushPendingServerVaultPlants(serverUrl, ticketHash);
-        final fleetList = await BackendService.fetchServerInverterFleet(
+        final fleetRes = await BackendService.fetchServerInverterFleetDetailed(
           rawBaseUrl: serverUrl,
           role: roleStr,
           ticketHash: ticketHash,
           mobileNumber: loginMobile,
         );
+        if (fleetRes.ok) {
+          autoBackgroundSyncEnabled = fleetRes.autoBackgroundSyncEnabled;
+          if (fleetRes.serverBackgroundSyncAtIst.isNotEmpty) {
+            serverBackgroundSyncAtIst = fleetRes.serverBackgroundSyncAtIst;
+          }
+        }
+        final fleetList = fleetRes.ok ? fleetRes.inverters : null;
         if (fleetList != null && fleetList.isNotEmpty) {
           _mergeServerInverterRecords(fleetList);
           for (final item in fleetList) {

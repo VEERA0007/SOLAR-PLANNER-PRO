@@ -5170,4 +5170,399 @@ class BackendService {
       return (ok: false, error: 'Could not reach server.');
     }
   }
+
+  /// Extended fleet fetch including Manager+ background auto-sync status metadata.
+  static Future<({
+    bool ok,
+    List<Map<String, dynamic>> inverters,
+    bool isManagerOrAbove,
+    bool autoBackgroundSyncEnabled,
+    String serverBackgroundSyncAtIst,
+  })> fetchServerInverterFleetDetailed({
+    required String rawBaseUrl,
+    required String role,
+    required String ticketHash,
+    required String mobileNumber,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) {
+      return (
+        ok: false,
+        inverters: const <Map<String, dynamic>>[],
+        isManagerOrAbove: false,
+        autoBackgroundSyncEnabled: false,
+        serverBackgroundSyncAtIst: '',
+      );
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/server-inverters/fleet'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': role,
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final m = _tryJsonMap(r.body);
+        if (m?['ok'] == true && m?['inverters'] is List) {
+          return (
+            ok: true,
+            inverters: (m!['inverters'] as List)
+                .whereType<Map>()
+                .map((e) => e.cast<String, dynamic>())
+                .toList(),
+            isManagerOrAbove: m['isManagerOrAbove'] == true,
+            autoBackgroundSyncEnabled: m['autoBackgroundSyncEnabled'] == true,
+            serverBackgroundSyncAtIst: (m['serverBackgroundSyncAtIst'] as String?) ?? '',
+          );
+        }
+      }
+    } catch (_) {}
+    return (
+      ok: false,
+      inverters: const <Map<String, dynamic>>[],
+      isManagerOrAbove: false,
+      autoBackgroundSyncEnabled: false,
+      serverBackgroundSyncAtIst: '',
+    );
+  }
+
+  /// Fetch employee-scoped (or All Team for Manager+) leads + document completion summary from server.
+  static Future<({bool ok, bool isManagerOrAbove, List<Map<String, dynamic>> leads, String error})>
+      fetchLeadDocumentsList({
+    required String rawBaseUrl,
+    required String ticketHash,
+    required String mobileNumber,
+    String scope = 'mine',
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) {
+      return (ok: false, isManagerOrAbove: false, leads: const <Map<String, dynamic>>[], error: 'Server not connected.');
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/lead-docs/list'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': 'employee',
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'scope': scope,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true && m?['leads'] is List) {
+        return (
+          ok: true,
+          isManagerOrAbove: m!['isManagerOrAbove'] == true,
+          leads: (m['leads'] as List)
+              .whereType<Map>()
+              .map((e) => e.cast<String, dynamic>())
+              .toList(),
+          error: '',
+        );
+      }
+      return (
+        ok: false,
+        isManagerOrAbove: false,
+        leads: const <Map<String, dynamic>>[],
+        error: (m?['error'] as String?) ?? 'Could not fetch leads from server.',
+      );
+    } catch (_) {
+      return (ok: false, isManagerOrAbove: false, leads: const <Map<String, dynamic>>[], error: 'Could not reach server.');
+    }
+  }
+
+  /// Sync a lead record (create/edit/stage/state) to the server document store.
+  static Future<Map<String, dynamic>?> syncLeadToServer({
+    required String rawBaseUrl,
+    required String ticketHash,
+    required String mobileNumber,
+    required Map<String, dynamic> lead,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) return null;
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/lead-docs/sync-lead'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': 'employee',
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'lead': lead,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) {
+        return (m?['lead'] as Map?)?.cast<String, dynamic>();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Load full document checklist and uploaded files for one lead.
+  static Future<({bool ok, Map<String, dynamic>? lead, List<Map<String, dynamic>> documents, String error})>
+      getLeadDocuments({
+    required String rawBaseUrl,
+    required String ticketHash,
+    required String mobileNumber,
+    required String leadId,
+    String? stateId,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) {
+      return (ok: false, lead: null, documents: const <Map<String, dynamic>>[], error: 'Server not connected.');
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/lead-docs/get'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': 'employee',
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'leadId': leadId,
+              if (stateId != null && stateId.isNotEmpty) 'state': stateId,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) {
+        final docs = (m!['documents'] is List)
+            ? (m['documents'] as List).whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
+            : <Map<String, dynamic>>[];
+        return (
+          ok: true,
+          lead: (m['lead'] as Map?)?.cast<String, dynamic>(),
+          documents: docs,
+          error: '',
+        );
+      }
+      return (
+        ok: false,
+        lead: null,
+        documents: const <Map<String, dynamic>>[],
+        error: (m?['error'] as String?) ?? 'Could not load lead documents.',
+      );
+    } catch (_) {
+      return (ok: false, lead: null, documents: const <Map<String, dynamic>>[], error: 'Could not reach server.');
+    }
+  }
+
+  /// Upload a base64-encoded document photo/file to the server's confined lead-documents store.
+  static Future<({bool ok, Map<String, dynamic>? lead, Map<String, dynamic>? document, String error})>
+      uploadLeadDocument({
+    required String rawBaseUrl,
+    required String ticketHash,
+    required String mobileNumber,
+    required String leadId,
+    required String docKey,
+    required String stage,
+    required String title,
+    required bool isRequired,
+    required String stateId,
+    required String fileName,
+    required String mimeType,
+    required String base64Data,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) {
+      return (ok: false, lead: null, document: null, error: 'Server not connected.');
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/lead-docs/upload'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': 'employee',
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'leadId': leadId,
+              'docKey': docKey,
+              'stage': stage,
+              'title': title,
+              'required': isRequired,
+              'state': stateId,
+              'fileName': fileName,
+              'mimeType': mimeType,
+              'dataBase64': base64Data,
+            }),
+          )
+          .timeout(const Duration(seconds: 45));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) {
+        return (
+          ok: true,
+          lead: (m?['lead'] as Map?)?.cast<String, dynamic>(),
+          document: (m?['document'] as Map?)?.cast<String, dynamic>(),
+          error: '',
+        );
+      }
+      return (
+        ok: false,
+        lead: null,
+        document: null,
+        error: (m?['error'] as String?) ?? 'Document upload failed.',
+      );
+    } catch (_) {
+      return (ok: false, lead: null, document: null, error: 'Upload timed out or server unreachable.');
+    }
+  }
+
+  /// Update verification status (Uploaded / Verified / Rejected / Pending) on a lead document.
+  static Future<({bool ok, Map<String, dynamic>? lead, Map<String, dynamic>? document, String error})>
+      updateLeadDocumentStatus({
+    required String rawBaseUrl,
+    required String ticketHash,
+    required String mobileNumber,
+    required String leadId,
+    required String docId,
+    required String status,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) {
+      return (ok: false, lead: null, document: null, error: 'Server not connected.');
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/lead-docs/status'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': 'employee',
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'leadId': leadId,
+              'docId': docId,
+              'status': status,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) {
+        return (
+          ok: true,
+          lead: (m?['lead'] as Map?)?.cast<String, dynamic>(),
+          document: (m?['document'] as Map?)?.cast<String, dynamic>(),
+          error: '',
+        );
+      }
+      return (
+        ok: false,
+        lead: null,
+        document: null,
+        error: (m?['error'] as String?) ?? 'Could not update status.',
+      );
+    } catch (_) {
+      return (ok: false, lead: null, document: null, error: 'Could not reach server.');
+    }
+  }
+
+  /// Delete an uploaded document file from a lead.
+  static Future<({bool ok, Map<String, dynamic>? lead, String error})>
+      deleteLeadDocument({
+    required String rawBaseUrl,
+    required String ticketHash,
+    required String mobileNumber,
+    required String leadId,
+    required String docId,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty || ticketHash.isEmpty) {
+      return (ok: false, lead: null, error: 'Server not connected.');
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/lead-docs/delete'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': 'employee',
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'leadId': leadId,
+              'docId': docId,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true) {
+        return (ok: true, lead: (m?['lead'] as Map?)?.cast<String, dynamic>(), error: '');
+      }
+      return (ok: false, lead: null, error: (m?['error'] as String?) ?? 'Could not delete document.');
+    } catch (_) {
+      return (ok: false, lead: null, error: 'Could not reach server.');
+    }
+  }
+
+  /// Veera AI chat endpoint — strictly isolated by Customer vs Employee persona on server.
+  static Future<({bool ok, String persona, String reply, String error})> sendVeeraChat({
+    required String rawBaseUrl,
+    required String role,
+    required String ticketHash,
+    required String mobileNumber,
+    required String message,
+    required List<Map<String, dynamic>> history,
+    required Map<String, dynamic> context,
+  }) async {
+    final base = cleanBaseUrl(rawBaseUrl);
+    if (base.isEmpty) {
+      return (
+        ok: false,
+        persona: role,
+        reply: '',
+        error: 'Connect your backend server URL in Settings to chat with Veera.',
+      );
+    }
+    try {
+      final r = await http
+          .post(
+            Uri.parse('$base/api/veera/chat'),
+            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({
+              'role': role,
+              'persona': role,
+              'ticketHash': ticketHash,
+              'mobileNumber': mobileNumber,
+              'message': message,
+              'history': history,
+              'context': context,
+            }),
+          )
+          .timeout(const Duration(seconds: 40));
+      final m = _tryJsonMap(r.body);
+      if (r.statusCode == 200 && m?['ok'] == true && (m?['reply'] as String?)?.isNotEmpty == true) {
+        return (
+          ok: true,
+          persona: (m!['persona'] as String?) ?? role,
+          reply: m['reply'] as String,
+          error: '',
+        );
+      }
+      return (
+        ok: false,
+        persona: role,
+        reply: '',
+        error: (m?['error'] as String?) ?? 'Veera could not answer right now.',
+      );
+    } catch (_) {
+      return (
+        ok: false,
+        persona: role,
+        reply: '',
+        error: 'Unable to reach Veera right now. Check your server connection and retry.',
+      );
+    }
+  }
 }

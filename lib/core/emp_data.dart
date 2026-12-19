@@ -157,11 +157,24 @@ class TourBill {
       );
 }
 
-const List<String> kLeadStages = ['New', 'Site survey', 'Quotation sent', 'Negotiation', 'Won', 'Lost'];
+const List<String> kLeadStages = ['New', 'Site survey', 'Documents', 'Negotiation', 'Won', 'Lost'];
+
+String normalizeLeadStage(String? raw) {
+  final s = (raw ?? '').trim();
+  if (s == 'Proposal Sent' || s == 'Quotation sent' || s == 'Proposal sent') return 'Documents';
+  if (kLeadStages.contains(s)) return s;
+  return 'New';
+}
 
 class Lead {
   final String id;
   String name, mobile, address, source, stage, notes;
+  String stateId;
+  String ownerMobile;
+  String ownerName;
+  int documentProgressPct;
+  int uploadedDocsCount;
+  int requiredDocsTotal;
   double kwp;
   final int createdMs;
   int updatedMs;
@@ -173,13 +186,33 @@ class Lead {
     this.source = 'Walk-in',
     this.stage = 'New',
     this.notes = '',
+    this.stateId = '',
+    this.ownerMobile = '',
+    this.ownerName = '',
+    this.documentProgressPct = 0,
+    this.uploadedDocsCount = 0,
+    this.requiredDocsTotal = 0,
     this.kwp = 0,
     required this.createdMs,
     int? updatedMs,
   }) : updatedMs = updatedMs ?? createdMs;
   Map<String, dynamic> toJson() => {
-        'id': id, 'name': name, 'mobile': mobile, 'address': address, 'source': source, 'stage': stage,
-        'notes': notes, 'kwp': kwp, 'createdMs': createdMs, 'updatedMs': updatedMs,
+        'id': id,
+        'name': name,
+        'mobile': mobile,
+        'address': address,
+        'source': source,
+        'stage': normalizeLeadStage(stage),
+        'notes': notes,
+        'stateId': stateId,
+        'ownerMobile': ownerMobile,
+        'ownerName': ownerName,
+        'documentProgressPct': documentProgressPct,
+        'uploadedDocsCount': uploadedDocsCount,
+        'requiredDocsTotal': requiredDocsTotal,
+        'kwp': kwp,
+        'createdMs': createdMs,
+        'updatedMs': updatedMs,
       };
   factory Lead.fromJson(Map<String, dynamic> j) => Lead(
         id: (j['id'] as String?) ?? '',
@@ -187,8 +220,14 @@ class Lead {
         mobile: (j['mobile'] as String?) ?? '',
         address: (j['address'] as String?) ?? '',
         source: (j['source'] as String?) ?? 'Walk-in',
-        stage: (j['stage'] as String?) ?? 'New',
+        stage: normalizeLeadStage(j['stage'] as String?),
         notes: (j['notes'] as String?) ?? '',
+        stateId: (j['stateId'] as String?) ?? (j['state'] as String?) ?? '',
+        ownerMobile: (j['ownerMobile'] as String?) ?? '',
+        ownerName: (j['ownerName'] as String?) ?? '',
+        documentProgressPct: (j['documentProgressPct'] as num?)?.toInt() ?? 0,
+        uploadedDocsCount: (j['uploadedDocsCount'] as num?)?.toInt() ?? 0,
+        requiredDocsTotal: (j['requiredDocsTotal'] as num?)?.toInt() ?? 0,
         kwp: (j['kwp'] as num?)?.toDouble() ?? 0,
         createdMs: (j['createdMs'] as num?)?.toInt() ?? 0,
         updatedMs: (j['updatedMs'] as num?)?.toInt(),

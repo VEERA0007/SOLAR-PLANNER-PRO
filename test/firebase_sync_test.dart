@@ -122,13 +122,13 @@ void main() {
         mobile: '9876543210',
         address: 'Karimnagar',
         source: 'Walk-in',
-        stage: 'Quotation sent',
+        stage: 'Documents',
         kwp: 5.5,
         createdMs: 1765200000000,
       ),
       uid,
     );
-    expect(ld['stage'], 'Proposal Sent');
+    expect(ld['stage'], 'Documents');
     expect(ld['source'], 'Walk-in');
     expect(ld['propertyType'], 'Residential');
 
