@@ -1,13 +1,18 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/calc.dart';
 import '../core/emp_data.dart';
 import '../core/fleet.dart';
+import '../core/geo.dart';
 import '../core/store.dart';
 import 'emp_attendance.dart';
 import 'emp_leads.dart';
 import 'emp_quick_estimate.dart';
 import 'emp_quotation.dart';
+import 'location_sheet.dart';
 import 'om_alerts.dart';
 import 'photo.dart';
 import 'profile_dialog.dart';
@@ -23,17 +28,196 @@ class EmployeeHomePage extends StatefulWidget {
 }
 
 class _EmployeeHomePageState extends State<EmployeeHomePage> {
+  static const String _bannerThemePrefKey = 'emp_welcome_banner_theme';
+  static const List<String> _bannerThemeLabels = [
+    'Orange and blue',
+    'Flag colours, plain',
+    'Flag colours, glow',
+  ];
+
   Timer? _tick;
   DateTime _now = DateTime.now();
+  int _bannerTheme = 0;
+  String? _liveAddress;
+  double? _gpsAccuracyM;
+  bool _locBusy = false;
 
   AppState get s => widget.state;
 
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+    _loadBannerTheme();
+    _refreshLiveLocation();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
     });
+  }
+
+  String _clockWithSeconds(DateTime d) {
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final hh = h.toString().padLeft(2, '0');
+    final mm = d.minute.toString().padLeft(2, '0');
+    final ss = d.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss ${d.hour < 12 ? 'AM' : 'PM'}';
+  }
+
+  String _formatPlaceAddress(Place? p) {
+    if (p == null) return '';
+    final parts = <String>[];
+    for (final raw in [p.locality, p.city, p.region]) {
+      final v = raw.trim();
+      if (v.isNotEmpty && !parts.any((x) => x.toLowerCase() == v.toLowerCase())) {
+        parts.add(v);
+      }
+    }
+    var out = parts.join(', ');
+    final pin = p.postcode.trim();
+    if (pin.isNotEmpty && !out.contains(pin)) {
+      out = out.isEmpty ? pin : '$out $pin';
+    }
+    return out;
+  }
+
+  String _resolvedLocationText() {
+    final live = (_liveAddress ?? '').trim();
+    if (live.isNotEmpty) return live;
+    final fromPlace = _formatPlaceAddress(s.place);
+    if (fromPlace.isNotEmpty) return fromPlace;
+    final label = s.site.label.trim();
+    if (label.isNotEmpty) return label;
+    return s.site.city;
+  }
+
+  Future<void> _refreshLiveLocation() async {
+    if (_locBusy) return;
+    _locBusy = true;
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      final perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      ).timeout(const Duration(seconds: 12));
+      final place = await reverse(pos.latitude, pos.longitude);
+      final addr = _formatPlaceAddress(place);
+      if (mounted) {
+        setState(() {
+          _gpsAccuracyM = pos.accuracy;
+          if (addr.isNotEmpty) _liveAddress = addr;
+        });
+      }
+    } catch (_) {
+      // Keep saved site location if GPS or geocoding is temporarily unavailable.
+    } finally {
+      _locBusy = false;
+    }
+  }
+
+  Future<void> _loadBannerTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getInt(_bannerThemePrefKey) ?? 0;
+      if (mounted && saved >= 0 && saved <= 2 && saved != _bannerTheme) {
+        setState(() => _bannerTheme = saved);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setBannerTheme(int index) async {
+    final safe = index.clamp(0, 2);
+    if (_bannerTheme != safe) {
+      setState(() => _bannerTheme = safe);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_bannerThemePrefKey, safe);
+    } catch (_) {}
+  }
+
+  LinearGradient _bannerGradient(int theme, bool dark) {
+    switch (theme) {
+      case 1:
+        // Flag colours, plain (A)
+        return LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0.0, 0.50, 1.0],
+          colors: dark
+              ? const [Color(0xFFB45309), Color(0xFF4D6000), Color(0xFF0A5C0A)]
+              : const [Color(0xFFEA8400), Color(0xFF7B8800), Color(0xFF0E7A0D)],
+        );
+      case 2:
+        // Flag colours, glow (F)
+        return LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0.0, 0.22, 0.42, 0.66, 1.0],
+          colors: dark
+              ? const [
+                  Color(0xFFC25E00),
+                  Color(0xFFA17800),
+                  Color(0xFF9E9214),
+                  Color(0xFF536300),
+                  Color(0xFF075707),
+                ]
+              : const [
+                  Color(0xFFEF8200),
+                  Color(0xFFD99E00),
+                  Color(0xFFCCBE1E),
+                  Color(0xFF7E8C00),
+                  Color(0xFF0B780A),
+                ],
+        );
+      default:
+        // Orange and blue (current)
+        return LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? const [Color(0xFF9A3412), Color(0xFF1D4ED8)]
+              : const [Color(0xFFEA580C), Color(0xFF2563EB)],
+        );
+    }
+  }
+
+  Widget _bannerThemeToggle(bool dark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: .16),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(3, (i) {
+          final active = _bannerTheme == i;
+          return Padding(
+            padding: EdgeInsets.only(left: i == 0 ? 0 : 4),
+            child: Tooltip(
+              message: _bannerThemeLabels[i],
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => _setBannerTheme(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: _bannerGradient(i, dark),
+                    border: Border.all(
+                      color: active ? Colors.white : Colors.white.withValues(alpha: .28),
+                      width: active ? 2.0 : 0.8,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
   }
 
   @override
@@ -91,11 +275,7 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: dark ? const [Color(0xFF9A3412), Color(0xFF1D4ED8)] : const [Color(0xFFEA580C), Color(0xFF2563EB)],
-            ),
+            gradient: _bannerGradient(_bannerTheme, dark),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -124,11 +304,86 @@ class _EmployeeHomePageState extends State<EmployeeHomePage> {
             Row(children: [
               Icon(Icons.calendar_today_outlined, size: 15, color: Colors.white.withValues(alpha: .85)),
               const SizedBox(width: 6),
-              Expanded(child: Text('${dateText(_now)} · ${clockText(_now.millisecondsSinceEpoch)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5))),
-              Icon(Icons.location_on, size: 15, color: Colors.white.withValues(alpha: .85)),
-              const SizedBox(width: 4),
-              Flexible(child: Text(s.site.city, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
+              Expanded(
+                child: Text(
+                  '${dateText(_now)} · ${_clockWithSeconds(_now)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13.5,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _bannerThemeToggle(dark),
             ]),
+            const SizedBox(height: 10),
+            Material(
+              color: Colors.white.withValues(alpha: .14),
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () async {
+                  final prevLat = s.site.lat;
+                  final prevLon = s.site.lon;
+                  await showLocationSheet(context, s);
+                  if (!mounted) return;
+                  final changed = s.site.lat != prevLat || s.site.lon != prevLon;
+                  if (changed) {
+                    setState(() {
+                      _liveAddress = null;
+                      _gpsAccuracyM = null;
+                    });
+                  } else {
+                    await _refreshLiveLocation();
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(children: [
+                    Icon(Icons.location_on, size: 18, color: Colors.white.withValues(alpha: .92)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _resolvedLocationText(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                    if (_gpsAccuracyM != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .18),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '±${_gpsAccuracyM!.toStringAsFixed(1)} m',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11.5,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: Colors.white.withValues(alpha: .88)),
+                  ]),
+                ),
+              ),
+            ),
           ]),
         ),
         const SizedBox(height: 12),
