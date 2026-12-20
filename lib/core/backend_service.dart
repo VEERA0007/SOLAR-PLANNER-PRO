@@ -5507,7 +5507,7 @@ class BackendService {
   }
 
   /// Veera AI chat endpoint — strictly isolated by Customer vs Employee persona on server.
-  static Future<({bool ok, String persona, String reply, String error})> sendVeeraChat({
+  static Future<({bool ok, String persona, String reply, String audioBase64, String audioMimeType, String error})> sendVeeraChat({
     required String rawBaseUrl,
     required String role,
     required String ticketHash,
@@ -5515,6 +5515,8 @@ class BackendService {
     required String message,
     required List<Map<String, dynamic>> history,
     required Map<String, dynamic> context,
+    String sessionToken = '',
+    bool wantAudio = false,
   }) async {
     final base = cleanBaseUrl(rawBaseUrl);
     if (base.isEmpty) {
@@ -5522,31 +5524,41 @@ class BackendService {
         ok: false,
         persona: role,
         reply: '',
+        audioBase64: '',
+        audioMimeType: '',
         error: 'Connect your backend server URL in Settings to chat with Veera.',
       );
     }
     try {
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        if (sessionToken.trim().isNotEmpty) 'Authorization': 'Bearer ${sessionToken.trim()}',
+      };
       final r = await http
           .post(
             Uri.parse('$base/api/veera/chat'),
-            headers: const {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            headers: headers,
             body: jsonEncode({
               'role': role,
               'persona': role,
               'ticketHash': ticketHash,
               'mobileNumber': mobileNumber,
               'message': message,
+              'wantAudio': wantAudio,
               'history': history,
               'context': context,
             }),
           )
-          .timeout(const Duration(seconds: 40));
+          .timeout(const Duration(seconds: 45));
       final m = _tryJsonMap(r.body);
       if (r.statusCode == 200 && m?['ok'] == true && (m?['reply'] as String?)?.isNotEmpty == true) {
         return (
           ok: true,
           persona: (m!['persona'] as String?) ?? role,
           reply: m['reply'] as String,
+          audioBase64: (m['audioBase64'] as String?) ?? '',
+          audioMimeType: (m['audioMimeType'] as String?) ?? '',
           error: '',
         );
       }
@@ -5554,14 +5566,18 @@ class BackendService {
         ok: false,
         persona: role,
         reply: '',
-        error: (m?['error'] as String?) ?? 'Veera could not answer right now.',
+        audioBase64: '',
+        audioMimeType: '',
+        error: (m?['error'] as String?) ?? 'Veera returned HTTP ${r.statusCode}. Please check server status and sign in again.',
       );
-    } catch (_) {
+    } catch (e) {
       return (
         ok: false,
         persona: role,
         reply: '',
-        error: 'Unable to reach Veera right now. Check your server connection and retry.',
+        audioBase64: '',
+        audioMimeType: '',
+        error: 'Unable to reach Veera ($base). Check your internet or backend URL in Settings.',
       );
     }
   }

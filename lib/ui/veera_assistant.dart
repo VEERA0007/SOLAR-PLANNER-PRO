@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/backend_service.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
@@ -297,6 +298,7 @@ class _VeeraChatSheetState extends State<_VeeraChatSheet> {
       role: _persona,
       ticketHash: s.syncTicketHash,
       mobileNumber: s.loginMobile,
+      sessionToken: s.centralSessionToken,
       message: text,
       history: priorHistory
           .where((m) => m.persona == _persona)
@@ -419,6 +421,23 @@ class _VeeraChatSheetState extends State<_VeeraChatSheet> {
                           ? 'Ask Veera for lead follow-ups, DISCOM document checklists, inverter fault triage, or ROI pitches.'
                           : 'Ask Veera about your electricity bill, PM Surya Ghar subsidy, inverter output, or panel care.',
                       style: TextStyle(color: C.mute, fontSize: 13),
+                    ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          final url = await OrgSyncService.resolveReachableServerUrl(s.prefs.backendUrl);
+                          if (url.isEmpty) {
+                            if (mounted) setState(() => _error = 'Connect your server URL in Settings to play Veera voice greeting.');
+                            return;
+                          }
+                          final uri = Uri.parse('${BackendService.cleanBaseUrl(url)}/api/veera/intro-audio');
+                          await launchUrl(uri, mode: LaunchMode.externalApplication);
+                        },
+                        icon: const Icon(Icons.volume_up_outlined, size: 17),
+                        label: const Text('Hear Veera Voice Greeting'),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Wrap(

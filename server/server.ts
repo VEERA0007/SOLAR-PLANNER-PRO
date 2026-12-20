@@ -6411,6 +6411,7 @@ async function startServer() {
   app.use('/api/roof/ai-site-survey', express.json({ limit: '24mb' }));
   app.use('/api/media/cache', express.json({ limit: '12mb' }));
   app.use('/api/lead-docs/upload', express.json({ limit: '15mb' }));
+  app.use('/api/veera/voice-chat', express.json({ limit: '15mb' }));
   app.use(express.json({ limit: '8mb' }));
 
   // Origin-validated CORS middleware for /api/* proxy endpoints (USC DISCOM, Tariff, Maps, Inverter)
