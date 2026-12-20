@@ -67,10 +67,16 @@ class OrgSyncService {
   static Future<bool> _probeServer(String baseUrl, {int timeoutMs = 2000}) async {
     if (baseUrl.isEmpty) return false;
     try {
-      final r = await http
-          .get(Uri.parse('$baseUrl/api/local-directory/status'))
-          .timeout(Duration(milliseconds: timeoutMs));
-      return r.statusCode >= 200 && r.statusCode < 500;
+      final req = http.Request('GET', Uri.parse('$baseUrl/api/local-directory/status'))
+        ..followRedirects = false
+        ..headers['Accept'] = 'application/json';
+      final streamed = await req.send().timeout(Duration(milliseconds: timeoutMs));
+      // Reject HTTP 302 / HTML cookie-check redirects from private preview links!
+      if (streamed.statusCode != 200) return false;
+      final ctype = (streamed.headers['content-type'] ?? '').toLowerCase();
+      if (!ctype.contains('application/json')) return false;
+      final body = await streamed.stream.bytesToString().timeout(Duration(milliseconds: timeoutMs));
+      return body.contains('"ok"') || body.contains('"status"');
     } catch (_) {
       return false;
     }

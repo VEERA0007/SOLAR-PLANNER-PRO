@@ -5568,7 +5568,9 @@ class BackendService {
         reply: '',
         audioBase64: '',
         audioMimeType: '',
-        error: (m?['error'] as String?) ?? 'Veera returned HTTP ${r.statusCode}. Please check server status and sign in again.',
+        error: (r.statusCode == 301 || r.statusCode == 302 || r.statusCode == 303 || r.statusCode == 307 || r.statusCode == 308 || (r.headers['content-type'] ?? '').toLowerCase().contains('text/html'))
+            ? 'This server URL is a private preview link (redirecting to Google login). Deploy SOLAR-PLANNER-PRO/server (or publish the web app publicly) and enter that public URL in Settings → Server URL.'
+            : (m?['error'] as String?) ?? 'Veera returned HTTP ${r.statusCode}. Please check server status and sign in again.',
       );
     } catch (e) {
       return (
