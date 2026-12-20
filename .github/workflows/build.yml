@@ -324,9 +324,9 @@ jobs:
         run: |
           flutter config --enable-windows-desktop
           flutter create --project-name solar_plant --org com.gensolar --platforms=windows .
-          if (Test-Path "windows\installer\app_icon.ico") {
+          if (Test-Path "installer\windows\app_icon.ico") {
             New-Item -ItemType Directory -Force -Path "windows\runner\resources" | Out-Null
-            Copy-Item -Force "windows\installer\app_icon.ico" "windows\runner\resources\app_icon.ico"
+            Copy-Item -Force "installer\windows\app_icon.ico" "windows\runner\resources\app_icon.ico"
           }
           if (Test-Path "windows\runner\main.cpp") {
             $cpp = Get-Content "windows\runner\main.cpp" -Raw
@@ -383,12 +383,31 @@ jobs:
           if (-not (Test-Path $iscc)) {
             throw "Inno Setup compiler (ISCC.exe) not found."
           }
+          $instRel = "installer\windows"
+          if (-not (Test-Path "$instRel\solar_planner_pro.iss")) {
+            throw "Installer script missing at $instRel\solar_planner_pro.iss (ensure installer/windows/ is committed and not gitignored)."
+          }
+          $srcRel = "build\windows\x64\runner\Release"
+          if (-not (Test-Path $srcRel)) {
+            $srcRel = "build\windows\runner\Release"
+          }
+          if (-not (Test-Path $srcRel)) {
+            throw "Windows release output directory not found."
+          }
           New-Item -ItemType Directory -Force -Path "dist-windows" | Out-Null
-          & $iscc "/DMyAppVersion=$env:CLEAN_VER" "/DMyBuildNum=$env:BUILD_NUM" "/DMySourceDir=..\..\build\windows\x64\runner\Release" "windows\installer\solar_planner_pro.iss"
+          $instDir = (Resolve-Path $instRel).Path
+          $sourceDir = (Resolve-Path $srcRel).Path
+          $outDir = (Resolve-Path "dist-windows").Path
+          $issPath = Join-Path $instDir "solar_planner_pro.iss"
+          Write-Host "ISCC=$iscc"
+          Write-Host "ISS=$issPath"
+          Write-Host "SRC=$sourceDir"
+          Write-Host "OUT=$outDir"
+          & $iscc "/DMyAppVersion=$env:CLEAN_VER" "/DMyBuildNum=$env:BUILD_NUM" "/DMyInstDir=$instDir" "/DMySourceDir=$sourceDir" "/DMyOutputDir=$outDir" "$issPath"
           if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed with exit code $LASTEXITCODE"
           }
-          Get-ChildItem "dist-windows"
+          Get-ChildItem $outDir
       - name: Upload Windows Installer (.exe) & Portable (.zip)
         shell: pwsh
         env:

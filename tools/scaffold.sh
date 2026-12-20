@@ -100,7 +100,7 @@ if os.path.exists(rc):
     r = re.sub(r'VALUE "FileDescription", "[^"]*"', 'VALUE "FileDescription", "Solar Planner Pro"', r)
     open(rc, 'w', encoding='utf-8').write(r)
 import shutil
-src_ico = 'windows/installer/app_icon.ico'
+src_ico = 'installer/windows/app_icon.ico'
 if os.path.exists(src_ico):
     os.makedirs('windows/runner/resources', exist_ok=True)
     shutil.copy2(src_ico, 'windows/runner/resources/app_icon.ico')

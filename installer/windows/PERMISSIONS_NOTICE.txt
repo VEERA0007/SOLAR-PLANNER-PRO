@@ -1,0 +1,33 @@
+SOLAR PLANNER PRO - WINDOWS PERMISSIONS & PRIVACY NOTICE
+==========================================================
+
+When you install and run Solar Planner Pro on Windows, the application
+may request the following system permissions:
+
+1. ADMINISTRATOR INSTALL (Windows UAC Prompt)
+   - Installs Solar Planner Pro cleanly into Program Files with Start Menu
+     and Desktop shortcuts plus a proper Apps & Features uninstaller.
+   - Standard users may choose a per-user install without admin rights.
+
+2. LOCAL NETWORK & WINDOWS FIREWALL (Optional Task)
+   - Allows Solar Planner Pro to sync inverters, leads, documents, and
+     quotations with your office server or cloud backend.
+
+3. LOCATION (Windows Privacy Settings)
+   - Used for rooftop solar map centering, local peak sun hours, DISCOM
+     tariff detection, and employee office check-in.
+
+4. CAMERA & MICROPHONE (Windows Privacy Settings)
+   - Camera is used for field check-in photos and rooftop site surveys.
+   - Microphone is used for Veera AI voice assistant queries.
+
+5. STORAGE & DOCUMENTS
+   - Saves PDF/DOCX quotations, cached rooftop photos, and lead documents
+     safely in your Windows user profile and chosen Downloads folder.
+
+6. NOTIFICATIONS
+   - Delivers real-time inverter fault alerts and O&M reminders.
+
+You can review or change any permission at any time from:
+  Solar Planner Pro -> Settings -> Alerts -> System Permissions
+  or Windows Settings -> Privacy & security.
