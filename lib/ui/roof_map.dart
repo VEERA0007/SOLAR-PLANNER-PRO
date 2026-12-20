@@ -364,6 +364,7 @@ class _RoofMapPageState extends State<RoofMapPage> {
     final h = heights[b.id] ?? b.heightM;
     final act = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: C.card,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
@@ -660,6 +661,11 @@ class _RoofMapPageState extends State<RoofMapPage> {
                 initialCenter: LatLng(s.site.lat, s.site.lon),
                 initialZoom: 19,
                 maxZoom: 21,
+                minZoom: 3,
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.all,
+                  scrollWheelVelocity: 0.008,
+                ),
                 onMapReady: () {
                   mapReady = true;
                   if (me != null) _moveTo(me!, 20);

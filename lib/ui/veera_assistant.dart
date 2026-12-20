@@ -347,13 +347,21 @@ class _VeeraChatSheetState extends State<_VeeraChatSheet> {
     final isEmp = _persona == 'employee';
     final accent = isEmp ? const Color(0xFF4F46E5) : const Color(0xFF0284C7);
     final prompts = isEmp ? _kEmployeePrompts : _kCustomerPrompts;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final mq = MediaQuery.of(context);
+    final bottomInset = mq.viewInsets.bottom;
+    final screenH = mq.size.height;
+    final availH = (screenH - bottomInset - mq.padding.top - 16).clamp(240.0, screenH * 0.82);
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
-      child: Container(
-        height: MediaQuery.sizeOf(context).height * 0.78,
-        decoration: BoxDecoration(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Container(
+            height: availH,
+            decoration: BoxDecoration(
           color: C.bg,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           border: Border.all(color: C.line),
@@ -537,6 +545,8 @@ class _VeeraChatSheetState extends State<_VeeraChatSheet> {
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );

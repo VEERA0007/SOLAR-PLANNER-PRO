@@ -8,6 +8,7 @@ import 'inv_widgets.dart';
 import 'inverter_health_bar.dart';
 import 'inverter_sync_sheet.dart';
 import 'om_alerts.dart';
+import 'desktop_input.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -1030,8 +1031,7 @@ class _InverterTabState extends State<InverterTab> {
     return Panel(
       radius: 18,
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      child: DesktopWheelHorizontalScroll(
         child: DataTable(
           headingRowHeight: 38,
           dataRowMinHeight: 44,

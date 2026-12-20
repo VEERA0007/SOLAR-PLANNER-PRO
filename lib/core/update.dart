@@ -145,12 +145,16 @@ Future<UpdateResult> checkForUpdate({String? serverBaseUrl, bool forceFresh = fa
     var size = 0;
     final want = _assetMatcher();
     if (want != null) {
+      // On Windows, prefer the proper Setup Installer (.exe) over the portable (.zip) fallback.
       for (final a in rel.assets) {
         final n = ((a as Map)['name'] as String?) ?? '';
-        if (want(n.toLowerCase())) {
+        final low = n.toLowerCase();
+        if (!want(low)) continue;
+        final isPreferredExe = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows && low.endsWith('.exe');
+        if (url == null || isPreferredExe) {
           url = a['browser_download_url'] as String?;
           size = (a['size'] as num?)?.toInt() ?? 0;
-          break;
+          if (isPreferredExe) break;
         }
       }
     }

@@ -162,6 +162,7 @@ class _CustomerProfileState extends State<_CustomerProfile> with SingleTickerPro
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: C.card,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(
@@ -362,6 +363,7 @@ class _EmployeeProfileState extends State<_EmployeeProfile> with SingleTickerPro
   void _photoMenu() {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: C.card,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(

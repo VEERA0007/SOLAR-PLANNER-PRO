@@ -16,6 +16,7 @@ import 'photo.dart';
 import 'profile_dialog.dart';
 import 'settings_dialog.dart';
 import 'sun_scene.dart';
+import 'desktop_input.dart';
 import 'theme.dart';
 
 String fmtTrim(double v) {
@@ -133,8 +134,12 @@ class _HomePageState extends State<HomePage> {
     }
 
     final subtitle = site.label.isEmpty ? (s.profile.address) : site.label;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final narrow = screenW < 400;
+    final btnSize = narrow ? 36.0 : 42.0;
+    final gap = narrow ? 4.0 : 6.0;
     return ListView(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, (MediaQuery.sizeOf(context).width >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(narrow ? 12 : 16, 8, narrow ? 12 : 16, (screenW >= 840 ? 32.0 : 128.0) + MediaQuery.paddingOf(context).bottom),
       children: [
         // ---------- header ----------
         Padding(
@@ -145,8 +150,8 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(14),
                 onTap: () => showLocationSheet(context, s),
                 child: Row(children: [
-                  Icon(Icons.location_on, color: C.orange, size: 34),
-                  const SizedBox(width: 8),
+                  Icon(Icons.location_on, color: C.orange, size: narrow ? 28 : 34),
+                  SizedBox(width: narrow ? 5 : 8),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
@@ -154,26 +159,26 @@ class _HomePageState extends State<HomePage> {
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
-                            child: Text(site.city, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800), maxLines: 1),
+                            child: Text(site.city, style: TextStyle(fontSize: narrow ? 20 : 24, fontWeight: FontWeight.w800), maxLines: 1),
                           ),
                         ),
-                        Icon(Icons.chevron_right, color: C.mute),
+                        Icon(Icons.chevron_right, color: C.mute, size: narrow ? 18 : 22),
                       ]),
-                      Text(subtitle, style: TextStyle(color: C.mute, fontSize: 12.5), overflow: TextOverflow.ellipsis, maxLines: 1),
+                      Text(subtitle, style: TextStyle(color: C.mute, fontSize: narrow ? 11.5 : 12.5), overflow: TextOverflow.ellipsis, maxLines: 1),
                     ]),
                   ),
                 ]),
               ),
             ),
-            const SizedBox(width: 6),
-            _RoundBtn(Icons.explore_outlined, () => _pushPage(context, SolarCompassPage(state: s)), color: C.orange),
-            const SizedBox(width: 6),
+            SizedBox(width: gap),
+            _RoundBtn(Icons.explore_outlined, () => _pushPage(context, SolarCompassPage(state: s)), color: C.orange, size: btnSize),
+            SizedBox(width: gap),
             _RoundBtn(night ? Icons.wb_sunny_outlined : Icons.nightlight_outlined, () => s.setDark(!night),
-                color: night ? C.sun : C.blue),
-            const SizedBox(width: 6),
-            _RoundBtn(Icons.settings_outlined, () => showSettingsDialog(context, s), color: C.blue),
-            const SizedBox(width: 8),
-            _Avatar(s.profile.name, () => showProfileDialog(context, s), photo: s.role == UserRole.employee ? s.emp.photo : s.customerPhoto),
+                color: night ? C.sun : C.blue, size: btnSize),
+            SizedBox(width: gap),
+            _RoundBtn(Icons.settings_outlined, () => showSettingsDialog(context, s), color: C.blue, size: btnSize),
+            SizedBox(width: narrow ? 5 : 8),
+            _Avatar(s.profile.name, () => showProfileDialog(context, s), photo: s.role == UserRole.employee ? s.emp.photo : s.customerPhoto, size: narrow ? 42 : 50),
           ]),
         ),
 
@@ -185,18 +190,25 @@ class _HomePageState extends State<HomePage> {
             Icon(Icons.calendar_month_outlined, color: C.blue),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(datePill(lang, now), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Text(datePill(lang, now), style: TextStyle(fontSize: narrow ? 13.5 : 15, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(99), border: Border.all(color: C.line)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                _Dot(C.green, 8),
-                const SizedBox(width: 6),
-                Text(clock12(now, seconds: true), style: TextStyle(fontFamilyFallback: kMono, color: C.sky, fontWeight: FontWeight.w600, fontSize: 13)),
-                const SizedBox(width: 6),
-                Text('LIVE', style: TextStyle(color: C.mute, fontSize: 10.5, fontWeight: FontWeight.w600)),
-              ]),
+            const SizedBox(width: 6),
+            Flexible(
+              flex: 0,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 10, vertical: narrow ? 5 : 7),
+                decoration: BoxDecoration(color: C.card2, borderRadius: BorderRadius.circular(99), border: Border.all(color: C.line)),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    _Dot(C.green, 7),
+                    const SizedBox(width: 5),
+                    Text(clock12(now, seconds: true), style: TextStyle(fontFamilyFallback: kMono, color: C.sky, fontWeight: FontWeight.w600, fontSize: narrow ? 12 : 13)),
+                    const SizedBox(width: 5),
+                    Text('LIVE', style: TextStyle(color: C.mute, fontSize: 10, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
             ),
           ]),
         ),
@@ -341,8 +353,8 @@ class _HomePageState extends State<HomePage> {
                 Text('Tap to switch', style: TextStyle(color: C.mute, fontSize: 11.5, fontWeight: FontWeight.w600)),
               ]),
               const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              DesktopWheelHorizontalScroll(
+                showScrollbarOnDesktop: false,
                 child: Row(children: [
                   for (final st in snap.stations)
                     Padding(
@@ -657,12 +669,13 @@ class _RoundBtn extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final Color color;
-  const _RoundBtn(this.icon, this.onTap, {required this.color});
+  final double size;
+  const _RoundBtn(this.icon, this.onTap, {required this.color, this.size = 42});
   @override
   Widget build(BuildContext context) => Material(
         color: C.card,
         shape: CircleBorder(side: BorderSide(color: C.line)),
-        child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 42, height: 42, child: Icon(icon, color: color, size: 22))),
+        child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: size, height: size, child: Icon(icon, color: color, size: size * 0.52))),
       );
 }
 
@@ -670,29 +683,31 @@ class _Avatar extends StatelessWidget {
   final String name;
   final VoidCallback onTap;
   final String photo;
-  const _Avatar(this.name, this.onTap, {this.photo = ''});
+  final double size;
+  const _Avatar(this.name, this.onTap, {this.photo = '', this.size = 50});
   @override
   Widget build(BuildContext context) {
     final img = photoImage(photo);
+    final inner = size - 8;
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 50,
-        height: 50,
+        width: size,
+        height: size,
         child: Stack(clipBehavior: Clip.none, children: [
           Positioned(
             left: 4,
             top: 4,
             child: Container(
-              width: 42,
-              height: 42,
+              width: inner,
+              height: inner,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: C.card,
                 border: Border.all(color: img != null ? C.sky : C.line, width: img != null ? 1.5 : 1),
                 image: img != null ? DecorationImage(image: img, fit: BoxFit.cover) : null,
               ),
-              child: img == null ? Icon(Icons.person, color: C.sky, size: 24) : null,
+              child: img == null ? Icon(Icons.person, color: C.sky, size: inner * 0.56) : null,
             ),
           ),
           Positioned(top: 0, right: 2, child: Icon(Icons.star, size: 11, color: C.blue)),

@@ -642,6 +642,7 @@ class _AdminPortalPageState extends State<AdminPortalPage> {
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: C.card,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => SafeArea(

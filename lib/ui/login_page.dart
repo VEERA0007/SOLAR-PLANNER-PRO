@@ -244,9 +244,11 @@ class _LoginPageState extends State<LoginPage> {
             SizedBox(width: 8),
             Text('Admin Portal Sign In', style: TextStyle(fontWeight: FontWeight.w800)),
           ]),
-          content: SizedBox(
-            width: 360,
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextField(
                 controller: mobCtrl,
                 keyboardType: TextInputType.phone,
@@ -267,6 +269,7 @@ class _LoginPageState extends State<LoginPage> {
                 Text(dlgErr, style: TextStyle(color: C.red, fontSize: 12.5, fontWeight: FontWeight.w700)),
               ],
             ]),
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),

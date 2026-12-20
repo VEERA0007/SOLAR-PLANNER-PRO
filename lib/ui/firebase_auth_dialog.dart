@@ -114,6 +114,7 @@ class _FirebaseCloudSignInDialogState extends State<_FirebaseCloudSignInDialog> 
     final unverified = s.firebaseUser != null && !s.firebaseUser!.emailVerified;
 
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: const Row(
         children: [
           Icon(Icons.cloud_done_outlined, size: 22),
@@ -121,8 +122,8 @@ class _FirebaseCloudSignInDialogState extends State<_FirebaseCloudSignInDialog> 
           Expanded(child: Text('Firebase Cloud Sign-In', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
         ],
       ),
-      content: SizedBox(
-        width: 400,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

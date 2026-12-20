@@ -23,7 +23,7 @@ on:
         required: false
         default: true
       build_windows:
-        description: 'Build Windows Desktop App (.zip)'
+        description: 'Build Windows Installer (.exe) & Portable (.zip)'
         type: boolean
         required: false
         default: true
@@ -319,14 +319,34 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Enable Windows desktop & brand as Solar Planner Pro
+      - name: Enable Windows desktop, icon, single-instance & brand as Solar Planner Pro
         shell: pwsh
         run: |
           flutter config --enable-windows-desktop
           flutter create --project-name solar_plant --org com.gensolar --platforms=windows .
+          if (Test-Path "windows\installer\app_icon.ico") {
+            New-Item -ItemType Directory -Force -Path "windows\runner\resources" | Out-Null
+            Copy-Item -Force "windows\installer\app_icon.ico" "windows\runner\resources\app_icon.ico"
+          }
           if (Test-Path "windows\runner\main.cpp") {
             $cpp = Get-Content "windows\runner\main.cpp" -Raw
             $cpp = $cpp.Replace('L"solar_plant"', 'L"Solar Planner Pro"')
+            if ($cpp -notmatch 'SolarPlannerProSingleInstance' -and $cpp -match 'FlutterWindow window\(project\);') {
+              $mutexCode = (
+                'HANDLE hSingleMutex = ::CreateMutexW(nullptr, TRUE, L"Local\\SolarPlannerProSingleInstance");',
+                '  if (hSingleMutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {',
+                '    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Solar Planner Pro");',
+                '    if (existing) {',
+                '      if (::IsIconic(existing)) ::ShowWindow(existing, SW_RESTORE);',
+                '      ::SetForegroundWindow(existing);',
+                '    }',
+                '    ::CloseHandle(hSingleMutex);',
+                '    return EXIT_SUCCESS;',
+                '  }',
+                '  FlutterWindow window(project);'
+              ) -join "`n"
+              $cpp = $cpp.Replace('FlutterWindow window(project);', $mutexCode)
+            }
             if ($cpp -notmatch 'SW_MAXIMIZE' -and $cpp -match 'window\.SetQuitOnClose\(true\);') {
               $cpp = $cpp.Replace('window.SetQuitOnClose(true);', "window.SetQuitOnClose(true);`n  ::ShowWindow(window.GetHandle(), SW_MAXIMIZE);")
             }
@@ -346,7 +366,30 @@ jobs:
           CLEAN_VER: ${{ needs.test.outputs.clean_version }}
           BUILD_NUM: ${{ needs.test.outputs.build_number }}
         run: flutter build windows --release --build-name="$env:CLEAN_VER" --build-number="$env:BUILD_NUM" --dart-define=SOLAR_API_BASE_URL="${{ vars.SOLAR_API_BASE_URL }}"
-      - name: Zip & Upload Windows Release
+      - name: Build Windows Setup Installer (.exe) with Inno Setup
+        shell: pwsh
+        env:
+          CLEAN_VER: ${{ needs.test.outputs.clean_version }}
+          BUILD_NUM: ${{ needs.test.outputs.build_number }}
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            $found = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($found) { $iscc = $found.Source }
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
+          New-Item -ItemType Directory -Force -Path "dist-windows" | Out-Null
+          & $iscc "/DMyAppVersion=$env:CLEAN_VER" "/DMyBuildNum=$env:BUILD_NUM" "/DMySourceDir=..\..\build\windows\x64\runner\Release" "windows\installer\solar_planner_pro.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup failed with exit code $LASTEXITCODE"
+          }
+          Get-ChildItem "dist-windows"
+      - name: Upload Windows Installer (.exe) & Portable (.zip)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -355,6 +398,12 @@ jobs:
           BUILD_NUM: ${{ needs.test.outputs.build_number }}
           REPO: ${{ github.repository }}
         run: |
+          $setup = "dist-windows\SolarPlannerPro-v$env:CLEAN_VER-build-$env:BUILD_NUM-Windows-Setup.exe"
+          if (Test-Path $setup) {
+            gh release upload "$env:TAG" $setup --repo "$env:REPO" --clobber
+          } else {
+            throw "Expected installer not found: $setup"
+          }
           $zip = "SolarPlannerPro-v$env:CLEAN_VER-build-$env:BUILD_NUM-windows.zip"
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zip -Force
           gh release upload "$env:TAG" $zip --repo "$env:REPO" --clobber

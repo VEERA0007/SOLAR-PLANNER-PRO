@@ -12,6 +12,7 @@ import '../core/quotation.dart';
 import 'quotation_sheet.dart';
 import 'panel_specs_page.dart';
 import 'roof_map.dart';
+import 'desktop_input.dart';
 import 'theme.dart';
 import 'widgets.dart' show validateNumText;
 
@@ -1512,8 +1513,8 @@ class _EstimatorPageState extends State<EstimatorPage> {
           // 5 Horizontally Scrollable Quick Preset Consumption Pills
           if (mode != 'usc') ...[
             const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+            DesktopWheelHorizontalScroll(
+              showScrollbarOnDesktop: false,
               child: Row(children: [
                 for (final q in const [250, 400, 600, 800, 1200])
                   Padding(

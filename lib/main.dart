@@ -7,6 +7,7 @@ import 'core/store.dart';
 import 'core/update.dart';
 import 'ui/animated_solar_icons.dart';
 import 'ui/appliance_page.dart';
+import 'ui/desktop_input.dart';
 import 'ui/employee_home.dart';
 import 'ui/estimator_page.dart';
 import 'ui/home_page.dart';
@@ -122,6 +123,7 @@ class _SolarAppState extends State<SolarApp> with WidgetsBindingObserver {
           navigatorKey: navKey,
           navigatorObservers: [_popupObserver],
           title: 'Solar Planner Pro',
+          scrollBehavior: const SolarScrollBehavior(),
           debugShowCheckedModeBanner: false,
           theme: theme.copyWith(
             navigationBarTheme: NavigationBarThemeData(
@@ -264,7 +266,27 @@ class _ShellState extends State<Shell> {
         final isDesktop = screenWidth >= 840;
 
         if (isDesktop) {
-          return Scaffold(
+          return DesktopKeyboardHost(
+            visibleTabs: vis,
+            onSelectTab: (tabId) => state.setTab(tabId),
+            onRefresh: () {
+              state.refreshInverters(force: true);
+              state.syncOrganizationData(force: true);
+            },
+            onToggleTheme: () {
+              final darkNow = state.isDark(DateTime.now());
+              state.setDark(!darkNow);
+            },
+            onOpenSettings: () => showSettingsDialog(context, state),
+            onAdjustZoom: (delta) {
+              state.prefs.textScale = (state.prefs.textScale + delta).clamp(0.85, 1.45);
+              state.savePrefs();
+            },
+            onResetZoom: () {
+              state.prefs.textScale = 1.0;
+              state.savePrefs();
+            },
+            child: Scaffold(
             body: SafeArea(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,6 +321,7 @@ class _ShellState extends State<Shell> {
                 ],
               ),
             ),
+            ),
           );
         }
 
@@ -327,9 +350,11 @@ class _ShellState extends State<Shell> {
                 ),
               ),
               if (state.isCustomer || state.isEmployee)
-                Positioned(
-                  right: 16,
-                  bottom: 84,
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  right: 14,
+                  bottom: MediaQuery.paddingOf(context).bottom + (_navVisible ? 88.0 : 20.0),
                   child: VeeraFloatingButton(state: state),
                 ),
               Positioned(
@@ -428,7 +453,7 @@ class _NavBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(w < 380 ? 14 : 18, 0, w < 380 ? 14 : 18, 12),
+        padding: EdgeInsets.fromLTRB(w < 360 ? 10 : (w < 380 ? 14 : 18), 0, w < 360 ? 10 : (w < 380 ? 14 : 18), 10),
         child: Center(
           heightFactor: 1,
           child: ConstrainedBox(
@@ -447,7 +472,7 @@ class _NavBar extends StatelessWidget {
                 ],
               ),
               child: Container(
-                height: 54,
+                height: 58,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                 decoration: BoxDecoration(
                   color: barFill,
@@ -593,7 +618,7 @@ class _DesktopSidebar extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final dark = state.isDark(DateTime.now());
     return Container(
-      width: MediaQuery.sizeOf(context).width >= 1160 ? 248 : 212,
+      width: MediaQuery.sizeOf(context).width >= 1160 ? 248 : 228,
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
         border: Border(right: BorderSide(color: cs.outlineVariant.withValues(alpha: .65))),
@@ -684,12 +709,18 @@ class _DesktopSidebar extends StatelessWidget {
                       },
                       style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
                       icon: Icon(dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined, size: 17),
-                      label: Text(dark ? 'Light' : 'Dark', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      label: Text(dark ? 'Light' : 'Dark', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   IconButton.outlined(
-                    tooltip: 'Settings',
+                    tooltip: 'Keyboard & Mouse Shortcuts (F1)',
+                    onPressed: () => showDesktopShortcutsDialog(context),
+                    icon: const Icon(Icons.keyboard_outlined, size: 18),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.outlined(
+                    tooltip: 'Settings (Ctrl+,)',
                     onPressed: () => showSettingsDialog(context, state),
                     icon: const Icon(Icons.settings_outlined, size: 18),
                   ),

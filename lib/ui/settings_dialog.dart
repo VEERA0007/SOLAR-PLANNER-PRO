@@ -6,7 +6,9 @@ import '../core/i18n.dart';
 import '../core/org_sync.dart';
 import '../core/store.dart';
 import '../core/update.dart';
+import 'desktop_input.dart';
 import 'om_alerts.dart';
+import 'permissions.dart';
 import 'update_dialog.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -503,6 +505,40 @@ class _SettingsDialogState extends State<_SettingsDialog> with SingleTickerProvi
             Switch(value: d.cloudAlerts, onChanged: (v) => setState(() => d.cloudAlerts = v)),
           ]),
         ),
+        if (isDesktopPlatform) ...[
+          Divider(color: C.line, height: 28),
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Desktop Controls & Permissions', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                const SizedBox(height: 4),
+                Text(
+                  'Review Windows permissions (Location, Camera, Microphone, Notifications, Network) or view mouse, touchpad & keyboard shortcuts.',
+                  style: TextStyle(color: C.mute, fontSize: 12.5),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (isWindowsPlatform)
+                      OutlinedButton.icon(
+                        onPressed: () => showWindowsPermissionsDialog(context),
+                        icon: const Icon(Icons.verified_user_outlined, size: 18),
+                        label: const Text('System Permissions'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () => showDesktopShortcutsDialog(context),
+                      icon: const Icon(Icons.keyboard_outlined, size: 18),
+                      label: const Text('Shortcuts (F1)'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
         Divider(color: C.line, height: 28),
         OutlinedButton.icon(
           onPressed: _reset,
